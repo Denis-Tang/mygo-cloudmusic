@@ -555,17 +555,7 @@ func (a *app) pageTop(c *ui.Context) {
 	edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
 		Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
 	edge.Opacity(edgeShown(edge, a.underTop))
-	accRight := windowControlsRight(c) + sidebarPad
-	if a.route.page == pageHome && a.pageWidth(c) >= 560 {
-		// On very wide windows where the Home column centers inward, shift the
-		// avatar inward with the Daily card's vinyl center so they stay aligned.
-		const recordCenterFromStackRight = float32(stackWidth - (sleeveLeft + sleeveSize/2 + 30))
-		pad := a.pagePadX(c)
-		rightPad := min(max((accRight+20)-pad-recordCenterFromStackRight, 14), 48)
-		vinylCenterFromRight := pad + rightPad + recordCenterFromStackRight
-		accRight = max(accRight, vinylCenterFromRight-20)
-	}
-	ui.Row(c.Key("top-account")).Absolute().Top(sidebarPad).Right(accRight).Height(topBarHeight).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("top-account")).Absolute().Top(sidebarPad).Right(windowControlsRight(c) + sidebarPad).Height(topBarHeight).AlignItems(ui.Center).Children(func() {
 		a.accountRow(c)
 	})
 	if len(a.history) > 0 || len(a.forward) > 0 {

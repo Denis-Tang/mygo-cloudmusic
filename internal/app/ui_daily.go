@@ -89,17 +89,6 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 		turn = 0.12
 	}
 	showStack, showPicks, showDay := inner >= 560, inner >= 1040, inner >= 900
-	// Align the vinyl disc's resting center vertically with the top-right user
-	// avatar center across window aspect ratios.
-	pad := a.pagePadX(c)
-	avatarCenterFromRight := windowControlsRight(c) + sidebarPad + 20
-	// Distance from the stack's right edge to the resting vinyl center:
-	// stackWidth(300) - (sleeveLeft(64) + sleeveSize/2(78) + recordOut(0)(30)) = 128.
-	const recordCenterFromStackRight = float32(stackWidth - (sleeveLeft + sleeveSize/2 + 30))
-	rightPad := float32(dailyPadX)
-	if showStack {
-		rightPad = min(max(avatarCenterFromRight-pad-recordCenterFromStackRight, 14), 48)
-	}
 	// Narrow, the words give up a little room so that the covers stay
 	// whole beside them: the date, the title and the play button each
 	// step down, and the gap between the two halves closes.
@@ -118,9 +107,9 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 				p.AnimationFrameRate(dailyRate)
 			}
 			// Where the record turns: at the right, in its sleeve's stack.
-			cx := r.X + r.W - rightPad - 120
+			cx := r.X + r.W - dailyPadX - 120
 			if showStack {
-				cx = r.X + r.W - rightPad - stackWidth + sleeveLeft + sleeveSize/2 + recordOut(out)
+				cx = r.X + r.W - dailyPadX - stackWidth + sleeveLeft + sleeveSize/2 + recordOut(out)
 			}
 			drawDailyBackdrop(p, r, backdrop, deep, rich, glow, cx, float32(spin.angle), sweep)
 			// The day, set huge and faint after the words, cut off by the
@@ -130,7 +119,7 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 				p.Clip(r, dailyRadius, func() { p.RichText(r.X+dailyPadX+300, r.Y+r.H*0.22, 0, day) })
 			}
 		})
-		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, rightPad, 0, dailyPadX).Gap(gap).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, dailyPadX).Gap(gap).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
 				ui.Textf(c, "%d月%d日 %s", now.Month(), now.Day(), weekday(now)).FontSize(dateSize).LetterSpacing(0.6).TextColor(white.Alpha(0.54)).MaxLines(1)
 				ui.Text(c, greeting(now)).FontSize(titleSize).FontWeight(700).LetterSpacing(letterSpacing).LineHeight(1.15).Margin(titleGap, 0, 0, -1)
