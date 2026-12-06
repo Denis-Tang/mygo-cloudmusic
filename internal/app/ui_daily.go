@@ -89,14 +89,25 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 		turn = 0.12
 	}
 	showStack, showPicks, showDay := inner >= 560, inner >= 1040, inner >= 900
+	// Align the vinyl disc's resting center vertically with the top-right user
+	// avatar center across window aspect ratios.
+	pad := a.pagePadX(c)
+	avatarCenterFromRight := windowControlsRight(c) + sidebarPad + 20
+	// Distance from the stack's right edge to the resting vinyl center:
+	// stackWidth(300) - (sleeveLeft(64) + sleeveSize/2(78) + recordOut(0)(30)) = 128.
+	const recordCenterFromStackRight = float32(stackWidth - (sleeveLeft + sleeveSize/2 + 30))
+	rightPad := float32(dailyPadX)
+	if showStack {
+		rightPad = min(max(avatarCenterFromRight-pad-recordCenterFromStackRight, 14), 48)
+	}
 	// Narrow, the words give up a little room so that the covers stay
 	// whole beside them: the date, the title and the play button each
 	// step down, and the gap between the two halves closes.
 	compact := inner < 700
-	gap, letterSpacing := float32(28), float32(-0.8)
-	dateSize, titleSize, buttonMargin := float32(14), float32(headTitle), float32(12)
+	gap, letterSpacing := float32(28), float32(0.4)
+	dateSize, titleSize, titleGap, buttonMargin := float32(13), float32(34), float32(10), float32(22)
 	if compact {
-		gap, letterSpacing, dateSize, titleSize, buttonMargin = 20, -0.5, 12, 24, 10
+		gap, letterSpacing, dateSize, titleSize, titleGap, buttonMargin = 20, 0.2, 12, 26, 8, 16
 	}
 	backdrop := backdrop(art)
 
@@ -107,9 +118,9 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 				p.AnimationFrameRate(dailyRate)
 			}
 			// Where the record turns: at the right, in its sleeve's stack.
-			cx := r.X + r.W - dailyPadX - 120
+			cx := r.X + r.W - rightPad - 120
 			if showStack {
-				cx = r.X + r.W - dailyPadX - stackWidth + sleeveLeft + sleeveSize/2 + recordOut(out)
+				cx = r.X + r.W - rightPad - stackWidth + sleeveLeft + sleeveSize/2 + recordOut(out)
 			}
 			drawDailyBackdrop(p, r, backdrop, deep, rich, glow, cx, float32(spin.angle), sweep)
 			// The day, set huge and faint after the words, cut off by the
@@ -119,11 +130,11 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 				p.Clip(r, dailyRadius, func() { p.RichText(r.X+dailyPadX+300, r.Y+r.H*0.22, 0, day) })
 			}
 		})
-		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, dailyPadX).Gap(gap).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Textf(c, "%d月%d日 %s · %s", now.Month(), now.Day(), weekday(now), a.dailyNote()).FontSize(dateSize).FontWeight(600).LetterSpacing(0.3).TextColor(white.Alpha(0.82)).MaxLines(1)
-				ui.Text(c, "每日推荐").FontSize(titleSize).FontWeight(800).LetterSpacing(letterSpacing).LineHeight(1.15)
-				ui.Row(c).Gap(10).Margin(buttonMargin, 0, 0, 0).Children(func() {
+		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(0, rightPad, 0, dailyPadX).Gap(gap).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Start).Children(func() {
+				ui.Textf(c, "%d月%d日 %s", now.Month(), now.Day(), weekday(now)).FontSize(dateSize).LetterSpacing(0.6).TextColor(white.Alpha(0.54)).MaxLines(1)
+				ui.Text(c, greeting(now)).FontSize(titleSize).FontWeight(700).LetterSpacing(letterSpacing).LineHeight(1.15).Margin(titleGap, 0, 0, -1)
+				ui.Row(c).Gap(10).Margin(buttonMargin, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 					a.dailyPlayButton(c.Key("play"), songs, ours, playing, compact)
 					if a.profile == nil && pillButton(c.Key("login"), iconUser, "登录", white.Alpha(0.16), white).Clicked() {
 						a.openLogin()
@@ -284,20 +295,25 @@ func (s *spinState) step(now time.Time, to float64) bool {
 }
 
 // dailyPlayButton plays the day's songs; while they play it says so, its
-// bars dancing, and pauses them; paused, it goes on.
+// bars dancing, and pauses them; paused, it goes on. Styled as a translucent
+// frosted-glass pill echoing the glossy sleeve beside it.
 func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playing, compact bool) {
-	ink := ui.Hex("#1d1d1f")
-	height, padX, gap, iconSize, fontSize := float32(38), float32(20), float32(8), float32(18), float32(17)
+	// Slightly tighter left padding optically centers the play triangle and label.
+	height, padL, padR, gap, iconSize, fontSize := float32(36), float32(18), float32(22), float32(7), float32(13), float32(14.5)
 	if compact {
-		height, padX, gap, iconSize, fontSize = 34, 16, 7, 16, 15
+		height, padL, padR, gap, iconSize, fontSize = 32, 15, 18, 6, 12, 13.5
 	}
-	b := ui.ButtonBase(c).Height(height).PaddingX(padX).Gap(gap).Radius(radiusPill).AlignItems(ui.Center).TextColor(ink).
-		Shadow(0, 6, 16, -6, ui.RGBA(0, 0, 0, 0.35))
-	fill := white
-	if b.Hovered() {
-		fill = ui.Hex("#f2f2f4")
+	b := ui.ButtonBase(c).Height(height).Padding(0, padR, 0, padL).Gap(gap).Radius(radiusPill).AlignItems(ui.Center).Justify(ui.Center).TextColor(white).
+		Shadow(0, 6, 18, -6, ui.RGBA(0, 0, 0, 0.35))
+	fill, rim := white.Alpha(0.20), white.Alpha(0.28)
+	switch {
+	case b.Pressed():
+		fill, rim = white.Alpha(0.34), white.Alpha(0.44)
+	case b.Hovered():
+		fill, rim = white.Alpha(0.28), white.Alpha(0.38)
 	}
-	b.Background(b.AnimateColor("bg", fill, ui.Animation{Duration: 120 * time.Millisecond}))
+	b.Background(b.AnimateColor("bg", fill, ui.Animation{Duration: 120 * time.Millisecond})).
+		Border(1, b.AnimateColor("rim", rim, ui.Animation{Duration: 120 * time.Millisecond}))
 	pose := ui.Pose{}
 	if b.Pressed() {
 		pose.Scale = 0.95
@@ -317,11 +333,10 @@ func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playin
 	b.Label(label)
 	b.Children(func() {
 		if playing && !b.Hovered() {
-			accent := a.pal.accent
 			ui.Box(c).Size(14, 13).Draw(func(p *ui.Painter, r ui.Rect) {
 				lv, live := a.pl.Levels()
 				a.dailyBars.step(p.Now(), lv, live)
-				drawBars(p, r, &a.dailyBars, 4, accent, 2.5)
+				drawBars(p, r, &a.dailyBars, 4, white, 2.5)
 				if live || a.dailyBars.group(0, player.Bands) > 0.01 {
 					p.AnimationFrameRate(dailyRate)
 				}
@@ -333,7 +348,7 @@ func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playin
 			}
 			ui.Icon(c, icon).Size(iconSize, iconSize)
 		}
-		ui.Text(c, label).FontSize(fontSize).FontWeight(650).SingleLine()
+		ui.Text(c, label).FontSize(fontSize).FontWeight(500).SingleLine()
 	})
 	if b.Clicked() {
 		if ours {
@@ -367,7 +382,7 @@ func (a *app) dailyPicks(c *ui.Context, songs []netease.Track, ours bool) {
 					}
 				})
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
-					ui.Text(c, tr.Name).FontSize(16).FontWeight(600).MaxLines(1)
+					ui.Text(c, tr.Name).FontSize(16).MaxLines(1)
 					a.artistLinks(c, tr, white.Alpha(0.82), white).FontSize(14).MaxLines(1)
 				})
 				a.songMenu(c, row, tr, 0, white.Alpha(0.82))

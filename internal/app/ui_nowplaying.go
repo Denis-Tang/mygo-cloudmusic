@@ -251,7 +251,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, accent ui.Color, 
 		top.Cursor(ui.CursorNone)
 	}
 	top.Children(func() {
-		b := reveal(c, leaveButton(c, "返回"), awake)
+		b := reveal(c, leaveButton(c, "返回", npEdgePad(w)), awake)
 		if !awake {
 			b.Cursor(ui.CursorNone)
 		}
@@ -261,19 +261,22 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, accent ui.Color, 
 	})
 }
 
-// leaveButton is the pill at the top left of the playing page, which goes
-// back to the page under it.
-func leaveButton(c *ui.Context, label string) ui.Element {
-	b := ui.ButtonBase(c.Key("leave")).Size(40, 40).Radius(radiusPill).FocusRing(false).
-		Center().Label(label).Margin(0, 0, 0, 28)
-	bg := ui.RGBA(0, 0, 0, 0.28)
-	if b.Hovered() {
-		bg = ui.RGBA(0, 0, 0, 0.42)
+// leaveButton is the clean icon button at the top left of the playing page,
+// matching the frameless white top-right window controls.
+func leaveButton(c *ui.Context, label string, edge float32) ui.Element {
+	b := ui.ButtonBase(c.Key("leave")).Size(36, 36).Radius(radiusRow).FocusRing(false).
+		Center().Label(label).Margin(0, 0, 0, edge)
+	bg, fg := ui.Transparent, white.Alpha(0.78)
+	switch {
+	case b.Pressed():
+		bg, fg = white.Alpha(0.18), white
+	case b.Hovered():
+		bg, fg = white.Alpha(0.12), white
 	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).
-		Border(1, white.Alpha(0.1)).TextColor(white)
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond})).
+		TextColor(b.AnimateColor("fg", fg, ui.Animation{Duration: 110 * time.Millisecond}))
 	b.Children(func() {
-		ui.Icon(c, iconDown).Size(22, 22)
+		ui.Icon(c, iconDown).Size(20, 20)
 	})
 	return b
 }
@@ -422,7 +425,7 @@ func qualityBadge(c *ui.Context, st *netease.Stream) {
 // stageBar is gone with the stage: Now Playing's controls live under the
 // cover, in every pane.
 
-func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) {
+func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, w, h float32) {
 	pl := a.pl
 	lines, loaded := pl.Lyrics()
 	if len(lines) == 0 {
@@ -454,14 +457,16 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, h float32) {
 	}
 	lag := a.lyricGlide.step(c, &a.lyricScroll)
 
-	scroll := ui.Scroll(c.Key("lyrics")).Grow(1).TrackScroll(&a.lyricScroll).Padding(0, 8, h*0.5, 0)
+	topPad := clampRange(h*0.07, 16, 64)
+	lyricSize := clampRange(min(w, h)*0.038, 22, 32)
+	scroll := ui.Scroll(c.Key("lyrics")).Grow(1).TrackScroll(&a.lyricScroll).Padding(topPad, 8, h*0.5, 0)
 	dim, quiet := a.quietShown(c, scroll, tr, lines, loaded)
 	if dim > 0.98 {
 		// Under the hot comment, gone, not drawn faint.
 		scroll.Invisible()
 	}
 	defer a.quietCard(c, dim, h*0.18)
-	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: 30, weight: 800, lineHeight: 1.25, quiet: quiet}, nil)
+	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: lyricSize, weight: 700, lineHeight: 1.28, quiet: quiet}, nil)
 }
 
 // linesStyle is how timedLines sets its lines: the size, weight and
@@ -526,7 +531,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 							ui.Text(c, l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(white)
 						}
 						if l.Translation != "" {
-							ui.Text(c, l.Translation).FontSize(17).FontWeight(600).TextColor(white.Alpha(0.82))
+							ui.Text(c, l.Translation).FontSize(17).TextColor(white.Alpha(0.82))
 						}
 					})
 				})
@@ -657,7 +662,7 @@ func (a *app) queuePane(c *ui.Context) {
 			row.Children(func() {
 				a.cover(c, tr.Album.PicURL, 96, 34, radiusTile)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-					ui.Text(c, tr.Name).FontSize(17).FontWeight(600).SingleLine()
+					ui.Text(c, tr.Name).FontSize(16).SingleLine()
 					a.artistLinks(c, tr, white.Alpha(0.82), white).FontSize(14).SingleLine()
 				})
 				ui.Text(c, clock(tr.Length())).FontSize(14).FontFeatures("tnum").TextColor(white.Alpha(0.64))

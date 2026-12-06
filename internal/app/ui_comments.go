@@ -251,7 +251,7 @@ func (a *app) commentRow(c *ui.Context, cm *netease.Comment, now time.Time) {
 		a.avatar(c, cm.User.AvatarURL, 34, white.Alpha(0.1))
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, cm.User.Nickname).FontSize(16).FontWeight(600).TextColor(white.Alpha(0.82)).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, cm.User.Nickname).FontSize(15).TextColor(white.Alpha(0.82)).SingleLine().Shrink(1).MinWidth(0)
 				ui.Spacer(c)
 				a.commentLike(c.Key("like"), cm)
 			})

@@ -218,7 +218,7 @@ func (a *app) artistCard(c *ui.Context, ar *netease.ArtistProfile) {
 			art.Shadow(0, 2, 8, -2, p.cardShade)
 		}
 		art.Children(func() { a.coverFill(c, photo, 400, radiusPill) })
-		ui.Text(c, ar.Name).FontSize(16).FontWeight(600).SingleLine().AlignSelf(ui.Center)
+		ui.Text(c, ar.Name).FontSize(15).SingleLine().AlignSelf(ui.Center)
 	})
 	if card.Clicked() {
 		a.open(route{page: pageArtist, id: ar.ID})
@@ -326,7 +326,7 @@ func (a *app) searchSong(c *ui.Context, songs []netease.Track, i int) {
 	row.Children(func() {
 		a.cover(c, tr.Album.PicURL, 160, 60, radiusTile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Text(c, tr.Name).FontSize(17).FontWeight(600).SingleLine()
+			ui.Text(c, tr.Name).FontSize(16).SingleLine()
 			a.artistLinks(c, tr, a.pal.muted, a.pal.text).FontSize(15).SingleLine()
 		})
 		a.songMenu(c, row, tr, 0, a.pal.muted)

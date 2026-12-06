@@ -63,7 +63,7 @@ func (a *app) settingsView(c *ui.Context) {
 	ui.Scroll(c).Fill().Background(p.sidebar).Padding(24, 24, 32, 24).Gap(24).Children(func() {
 		group := func(title string, rows func()) {
 			ui.Column(c.Key(title)).Gap(10).Children(func() {
-				ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.muted).MarginX(4)
+				ui.Text(c, title).FontSize(14).TextColor(p.muted).MarginX(4)
 				ui.Column(c).Radius(radiusCard).Background(p.bg).Border(1, p.hairline).Dividers(1, p.hairline).Children(rows)
 			})
 		}
@@ -78,6 +78,22 @@ func (a *app) settingsView(c *ui.Context) {
 				}
 			})
 		}
+
+		group("外观", func() {
+			row("外观", "", func() {
+				modes := []string{"system", "light", "dark"}
+				i := 0
+				for k, m := range modes {
+					if m == s.Appearance {
+						i = k
+					}
+				}
+				if segmented(c.Key("appearance"), &i, "跟随系统", "浅色", "深色") {
+					s.Appearance = modes[i]
+					a.changed()
+				}
+			})
+		})
 
 		// Only on macOS: elsewhere the icon is always in the notification
 		// area.
@@ -249,22 +265,6 @@ func (a *app) settingsView(c *ui.Context) {
 			})
 		})
 
-		group("外观", func() {
-			row("外观", "", func() {
-				modes := []string{"system", "light", "dark"}
-				i := 0
-				for k, m := range modes {
-					if m == s.Appearance {
-						i = k
-					}
-				}
-				if segmented(c.Key("appearance"), &i, "跟随系统", "浅色", "深色") {
-					s.Appearance = modes[i]
-					a.changed()
-				}
-			})
-		})
-
 		group("账号", func() {
 			if a.profile == nil {
 				row("未登录", "登录后，每日推荐与歌单将根据你的口味生成", func() {
@@ -281,7 +281,7 @@ func (a *app) settingsView(c *ui.Context) {
 			ui.Row(c).Padding(16, 20).Gap(12).AlignItems(ui.Center).Children(func() {
 				a.avatar(c, prof.AvatarURL, 44, p.press)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-					ui.Text(c, prof.Nickname).FontSize(15).FontWeight(600).SingleLine()
+					ui.Text(c, prof.Nickname).FontSize(15).SingleLine()
 					ui.Text(c, "已登录网易云音乐").FontSize(16).TextColor(p.muted)
 				})
 				if ui.Button(c.Key("logout"), "退出登录").Clicked() {

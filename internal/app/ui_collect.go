@@ -113,7 +113,7 @@ func (a *app) collectCreateRow(c *ui.Context, d *collectDialog) {
 		ui.Box(c).Size(40, 40).Radius(radiusTile).Center().Background(p.hover).Children(func() {
 			ui.Icon(c, iconPlus).Size(18, 18).TextColor(p.muted)
 		})
-		ui.Text(c, "创建新歌单").FontSize(17).FontWeight(600).TextColor(p.text)
+		ui.Text(c, "创建新歌单").FontSize(16).TextColor(p.text)
 	})
 	if row.Clicked() {
 		d.open = false
@@ -139,7 +139,7 @@ func (a *app) collectPlaylistRow(c *ui.Context, pl *netease.Playlist, d *collect
 			})
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, pl.Name).FontSize(17).FontWeight(600).TextColor(p.text).SingleLine()
+			ui.Text(c, pl.Name).FontSize(16).TextColor(p.text).SingleLine()
 			if n := pl.TrackCount; n > 0 {
 				ui.Text(c, count(n)+"首").FontSize(14).TextColor(p.faint).SingleLine()
 			}

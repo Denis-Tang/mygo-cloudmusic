@@ -346,13 +346,50 @@ func (a *app) navItemBadge(c *ui.Context, icon *ui.SVG, label string, r route, c
 }
 
 // windowControls draws Windows' minimize, maximize or restore, and close
-// buttons at the top right. They have no hover box: the glyph itself
-// brightens under the pointer and on the press, as the official client's.
+// buttons at the top right. Over ordinary pages they have no hover box,
+// darkening or brightening under the pointer as the official client's do.
+// Over Now Playing they stay frameless (no pill container) in crisp white
+// with clear per-button hover/press feedback, and fade out while idle.
 func (a *app) windowControls(c *ui.Context) {
 	if runtime.GOOS != "windows" {
 		return
 	}
 	maximized := a.win != nil && a.win.IsMaximized()
+	if a.npOpen {
+		w, _ := c.Size()
+		awake := a.npAwake(c)
+		row := reveal(c, ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(topBar(c)).
+			AlignItems(ui.Center).Gap(4).Padding(0, npEdgePad(w), 0, 0), awake)
+		if !awake {
+			row.Cursor(ui.CursorNone)
+		}
+		row.Children(func() {
+			a.npWindowControl(c, "minimize", iconMin, "最小化", false, func() {
+				if a.win != nil {
+					a.win.Minimize()
+				}
+			})
+			if maximized {
+				a.npWindowControl(c, "restore", iconRestore, "还原", false, func() {
+					if a.win != nil {
+						a.win.Restore()
+					}
+				})
+			} else {
+				a.npWindowControl(c, "maximize", iconMax, "最大化", false, func() {
+					if a.win != nil {
+						a.win.Maximize()
+					}
+				})
+			}
+			a.npWindowControl(c, "close", iconX, "关闭", true, func() {
+				if a.win != nil {
+					a.win.Close()
+				}
+			})
+		})
+		return
+	}
 	ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(buttonsHeight).AlignItems(ui.Center).Children(func() {
 		a.windowControl(c, "minimize", iconMin, "最小化", func() {
 			if a.win != nil {
@@ -378,6 +415,39 @@ func (a *app) windowControls(c *ui.Context) {
 			}
 		})
 	})
+}
+
+// npWindowControl is one of the three frameless white window buttons over
+// Now Playing: crisp white icon at rest, subtle hover fill (or soft red for
+// close) and brighter glyph under the pointer.
+func (a *app) npWindowControl(c *ui.Context, key string, icon *ui.SVG, label string, danger bool, action func()) {
+	b := ui.ButtonBase(c.Key(key)).Size(36, 36).Radius(radiusRow).
+		AlignItems(ui.Center).Justify(ui.Center).FocusRing(false).Label(label)
+	bg, fg := ui.Transparent, white.Alpha(0.78)
+	switch {
+	case b.Pressed():
+		fg = white
+		if danger {
+			bg = ui.RGBA(205, 42, 56, 0.88)
+		} else {
+			bg = white.Alpha(0.20)
+		}
+	case b.Hovered():
+		fg = white
+		if danger {
+			bg = ui.RGBA(225, 58, 72, 0.78)
+		} else {
+			bg = white.Alpha(0.14)
+		}
+	}
+	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond})).
+		TextColor(b.AnimateColor("tint", fg, ui.Animation{Duration: 110 * time.Millisecond}))
+	b.Children(func() {
+		ui.Icon(c, icon).Size(15, 15)
+	})
+	if b.Clicked() {
+		action()
+	}
 }
 
 // windowControl is one of the window buttons: its glyph is the button's
@@ -485,7 +555,17 @@ func (a *app) pageTop(c *ui.Context) {
 	edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
 		Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
 	edge.Opacity(edgeShown(edge, a.underTop))
-	ui.Row(c.Key("top-account")).Absolute().Top(sidebarPad).Right(windowControlsRight(c) + sidebarPad).Height(topBarHeight).AlignItems(ui.Center).Children(func() {
+	accRight := windowControlsRight(c) + sidebarPad
+	if a.route.page == pageHome && a.pageWidth(c) >= 560 {
+		// On very wide windows where the Home column centers inward, shift the
+		// avatar inward with the Daily card's vinyl center so they stay aligned.
+		const recordCenterFromStackRight = float32(stackWidth - (sleeveLeft + sleeveSize/2 + 30))
+		pad := a.pagePadX(c)
+		rightPad := min(max((accRight+20)-pad-recordCenterFromStackRight, 14), 48)
+		vinylCenterFromRight := pad + rightPad + recordCenterFromStackRight
+		accRight = max(accRight, vinylCenterFromRight-20)
+	}
+	ui.Row(c.Key("top-account")).Absolute().Top(sidebarPad).Right(accRight).Height(topBarHeight).AlignItems(ui.Center).Children(func() {
 		a.accountRow(c)
 	})
 	if len(a.history) > 0 || len(a.forward) > 0 {
@@ -725,7 +805,7 @@ func (a *app) sideGroup(c *ui.Context, title string, count int, collapsed *bool,
 		}
 		b.Background(b.AnimateColor("bg", hb, ui.Animation{Duration: 120 * time.Millisecond}))
 		b.Children(func() {
-			ui.Text(c, title+" "+strconv.Itoa(count)).FontSize(sideFont(11.5)).FontWeight(600).TextColor(p.faint).Grow(1).SingleLine()
+			ui.Text(c, title+" "+strconv.Itoa(count)).FontSize(sideFont(11.5)).TextColor(p.faint).Grow(1).SingleLine()
 			arrow := iconDown
 			if *collapsed {
 				arrow = iconForward

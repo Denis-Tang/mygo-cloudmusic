@@ -362,7 +362,7 @@ func (a *app) biliFollowStrip(c *ui.Context) {
 	}
 	p := a.pal
 	a.section(c, fmt.Sprintf("关注 · %d", len(a.follows))).Margin(0, 0, 12, 0)
-	ui.Row(c).Wrap().Gap(16).Margin(0, 0, 24, 0).Children(func() {
+	ui.Row(c).Wrap().Gap(16).Margin(0, 0, 24, -2).Children(func() {
 		a.biliFollowCell(c, "bili-all", "", "全部", "全部", a.biliFilter == 0, true,
 			p.accent.Alpha(0.12), p.hover, func(c *ui.Context, face ui.Element) {
 				ui.Icon(c, iconVideo).Size(20, 20).TextColor(p.text)
@@ -429,7 +429,7 @@ func (a *app) biliFollowCell(c *ui.Context, key, cellLabel, name, label string, 
 		text := ui.Text(c, name).FontSize(12).TextColor(ink).SingleLine().
 			TextAlign(ui.Center).AlignSelf(ui.Stretch)
 		if on || bold {
-			text.FontWeight(600)
+			text.FontWeight(500)
 		}
 	})
 }
@@ -516,7 +516,7 @@ func (a *app) biliUserRow(c *ui.Context, u bilibili.User) {
 	ui.Row(c.Key(u.Mid)).Height(64).Padding(8, 10).Gap(12).Radius(radiusRow).AlignItems(ui.Center).Children(func() {
 		a.cover(c, u.Face, 120, 48, radiusPill)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, u.Name).FontSize(16).FontWeight(600).SingleLine()
+			ui.Text(c, u.Name).FontSize(16).SingleLine()
 			line := fmt.Sprintf("%d 粉丝", u.Fans)
 			if u.Sign != "" {
 				line += " · " + u.Sign

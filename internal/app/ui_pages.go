@@ -77,7 +77,7 @@ func (a *app) heading(c *ui.Context, title, sub string) {
 	ui.Column(c).Gap(4).Margin(0, 0, 18, 0).Children(func() {
 		ui.Text(c, title).FontSize(headTitle).FontWeight(800).LetterSpacing(-0.6).LineHeight(1.2)
 		if sub != "" {
-			ui.Text(c, sub).FontSize(headSub).FontWeight(600).TextColor(a.pal.faint).LetterSpacing(0.4)
+			ui.Text(c, sub).FontSize(headSub).TextColor(a.pal.faint).LetterSpacing(0.4)
 		}
 	})
 }
@@ -95,13 +95,10 @@ func (a *app) homePage(c *ui.Context) {
 	now := c.Now()
 	top, bottom := a.insets(c)
 	pad, width := a.pagePadX(c), a.pageWidth(c)
+	// Padding top+pageGap (75px on Windows) aligns the Daily card's top edge
+	// with the sidebar's first nav item ("为你推荐", at 74px).
 	ui.Scroll(c.Key("home")).TrackScroll(&a.pageScroll).Grow(1).Padding(top+pageGap, pad, bottom+48, pad).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
 		a.startMark(c)
-		hello := greeting(now)
-		if a.profile != nil {
-			hello += "，" + a.profile.Nickname
-		}
-		a.heading(c, hello, "")
 		if loading && len(a.daily) == 0 {
 			a.pageShimmer(c).bone(c.Key("daily"), dailyRadius).Height(a.dailyCardHeight(c))
 		} else {
@@ -119,7 +116,94 @@ func (a *app) homePage(c *ui.Context) {
 			a.section(c, "推荐歌单")
 			a.playlistCardsSkeleton(c.Key("rec"), a.pageShimmer(c), columnsOf(width, 168), 168, false)
 		}
+
+		a.homeBiliSection(c, width)
 	})
+}
+
+// homeBiliSection fills the lower part of the Home page with one unified
+// Bilibili section combining followed uploaders and a single row of their
+// latest video playlists (or saved Bilibili playlists), with a single "更多"
+// entry to avoid duplicate section actions.
+func (a *app) homeBiliSection(c *ui.Context, width float32) {
+	kept := a.biliKept()
+	if len(a.follows) == 0 && len(a.biliFeed) == 0 && len(kept) == 0 {
+		return
+	}
+	if len(a.follows) > 0 && len(a.biliFeed) == 0 && !a.biliLoadingFeed && a.biliPulled.IsZero() {
+		a.refreshBiliFeed()
+	}
+	p := a.pal
+	ui.Row(c).AlignItems(ui.Center).Margin(32, 0, 14, 0).Children(func() {
+		ui.Text(c, "哔哩哔哩").FontSize(sectionAt).FontWeight(700).LetterSpacing(-0.3).Grow(1)
+		btn := ui.ButtonBase(c.Key("more-bili")).Padding(4, 0, 4, 8).Radius(radiusRow).FocusRing(false).Label("查看全部哔哩哔哩")
+		fg := p.faint
+		if btn.Hovered() {
+			fg = p.text
+		}
+		btn.TextColor(fg).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
+				ui.Text(c, "更多").FontSize(13)
+				ui.Icon(c, iconForward).Size(13, 13)
+			})
+		})
+		if btn.Clicked() {
+			a.biliFilter = 0
+			a.open(route{page: pageBili})
+		}
+	})
+	if len(a.follows) > 0 {
+		limit := min(len(a.follows), 12)
+		// Offset by -5px so the 50px avatar inside each 60px cell aligns flush
+		// with the left edge of the section title and the cards below.
+		ui.Row(c).Wrap().Gap(16).Margin(0, 0, 18, -5).Children(func() {
+			for _, f := range a.follows[:limit] {
+				f := f
+				a.biliFollowCell(c, fmt.Sprintf("home-up-%d", f.Mid), f.Name, f.Name, "查看 "+f.Name+" 的歌单", false, false,
+					ui.Transparent, ui.Transparent, func(c *ui.Context, face ui.Element) {
+						ui.Box(c).Size(50, 50).Radius(radiusPill).Shadow(0, 4, 12, -4, p.cardShade).Children(func() {
+							a.coverFill(c, f.Face, 180, radiusPill)
+						})
+					}, func() {
+						a.biliFilter = f.Mid
+						a.open(route{page: pageBili})
+					})
+			}
+		})
+	}
+	if len(a.biliFeed) > 0 {
+		cols := columnsOf(width, 220)
+		shown := min(len(a.biliFeed), cols)
+		gridCols := cols
+		// When we have 3+ items but fewer than the grid's max columns, match the
+		// column count to the items so the row aligns flush with the right edge.
+		if shown >= 3 && shown < cols {
+			gridCols = shown
+		}
+		ui.Grid(c).Columns(gridCols).GapX(20).GapY(24).Children(func() {
+			for _, v := range a.biliFeed[:shown] {
+				a.biliSongCard(c, v)
+			}
+		})
+	} else if len(kept) > 0 {
+		cols := columnsOf(width, 168)
+		shown := min(len(kept), cols)
+		gridCols := cols
+		if shown >= 4 && shown < cols {
+			gridCols = shown
+		}
+		ui.Grid(c).Columns(gridCols).GapX(20).GapY(24).Children(func() {
+			for i := range shown {
+				pl := kept[i]
+				if a.coverCard(c.Key(fmt.Sprintf("home-bili-pl-%d", pl.ID)), pl.Name, pl.Cover, 0, fmt.Sprintf("%d 首", len(pl.Items)), func() {
+					tracks := biliPlayTracks(pl)
+					a.pl.PlayQueue(tracks, firstPlayable(tracks))
+				}) {
+					a.open(route{page: pageBiliPlaylist, id: pl.ID})
+				}
+			}
+		})
+	}
 }
 
 func weekday(t time.Time) string {
@@ -174,13 +258,13 @@ func (a *app) playlistCard(c *ui.Context, pl *netease.Playlist) {
 // times it was played on it, over its name and a line under that. The
 // button on the cover calls play; it reports whether the rest was clicked.
 func (a *app) coverCard(c *ui.Context, name, cover string, playCount float64, sub string, play func()) bool {
-	return a.mediaCard(c, name, cover, playCount, sub, 1, 16, 600, play)
+	return a.mediaCard(c, name, cover, playCount, sub, 1, 15, 400, play)
 }
 
 // videoCard is a video's card: a wide cover over its title and the line
 // under that, as the page of Bilibili lists what uploaders posted.
 func (a *app) videoCard(c *ui.Context, name, cover, sub string, play func()) bool {
-	return a.mediaCard(c, name, cover, 0, sub, 16.0/9.0, 17, 600, play)
+	return a.mediaCard(c, name, cover, 0, sub, 16.0/9.0, 15, 400, play)
 }
 
 // mediaCard lays out the cards of a cover above its name: the cover in the
@@ -208,7 +292,7 @@ func (a *app) mediaCard(c *ui.Context, name, cover string, playCount float64, su
 				ui.Row(c).Absolute().Top(8).Right(8).Padding(2, 7).Radius(radiusPill).Gap(3).AlignItems(ui.Center).
 					Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
 					ui.Icon(c, iconHeadset).Size(10, 10)
-					ui.Text(c, plays(playCount)).FontSize(12).FontWeight(600)
+					ui.Text(c, plays(playCount)).FontSize(12)
 				})
 			}
 			a.coverPlayButton(c, hovered, play)
@@ -444,7 +528,7 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 				if playing {
 					name = p.accent
 				}
-				spans := []ui.Span{{Text: tr.Name, Weight: 600, Color: name}}
+				spans := []ui.Span{{Text: tr.Name, Color: name}}
 				if len(tr.Alias) > 0 {
 					spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.faint})
 				}
@@ -462,11 +546,11 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 							if src.track != nil {
 								label, ink = "网易云有音源", p.muted
 							}
-							ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(ink).Padding(1, 6).Radius(radiusPill).Background(ink.Alpha(0.12)).SingleLine()
+							ui.Text(c, label).FontSize(12).TextColor(ink).Padding(1, 6).Radius(radiusPill).Background(ink.Alpha(0.12)).SingleLine()
 						}
 					}
 					if tr.Reason != "" {
-						ui.Text(c, tr.Reason).FontSize(12).FontWeight(600).TextColor(p.accent).Padding(1, 6).Radius(radiusPill).Background(p.accent.Alpha(0.1)).SingleLine()
+						ui.Text(c, tr.Reason).FontSize(12).TextColor(p.accent).Padding(1, 6).Radius(radiusPill).Background(p.accent.Alpha(0.1)).SingleLine()
 					}
 				})
 			})

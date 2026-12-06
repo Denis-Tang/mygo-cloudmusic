@@ -82,9 +82,11 @@ func TestWideCoverSoftensTowardTheRight(t *testing.T) {
 	if lg < 0x8000 || lb < 0x8000 || lr > lg/2 {
 		t.Fatalf("left of a wide cover is not the sharp picture: rgb %d %d %d", lr, lg, lb)
 	}
-	_, mg, _ := sample(wide, 0.54, 0.28)
+	// The full square cover sits flush-left (0..720px on 1280x720) and begins
+	// feathering into its blur past 42% of its own width (~31% of window width).
+	_, mg, _ := sample(wide, 0.31, 0.28)
 	if mg < 0x800 {
-		t.Fatalf("the cover did not soften toward the right: green %d", mg)
+		t.Fatalf("the cover did not soften toward its right edge: green %d", mg)
 	}
 	fr, fg, fb := sample(wide, 0.92, 0.28)
 	if fr < 0x6000 || fb < 0x6000 || fg > fr/2 {

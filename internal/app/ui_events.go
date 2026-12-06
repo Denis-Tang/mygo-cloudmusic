@@ -36,7 +36,7 @@ func (a *app) event(c *ui.Context, e *netease.Event) {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			a.cover(c, e.User.AvatarURL, 120, 40, 20)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, e.User.Nickname).FontSize(17).FontWeight(600).SingleLine()
+				ui.Text(c, e.User.Nickname).FontSize(16).SingleLine()
 				ui.Text(c, time.UnixMilli(e.Time).Format("2006-01-02 15:04")).FontSize(14).TextColor(p.faint)
 			})
 		})
@@ -87,7 +87,7 @@ func (a *app) shared(c *ui.Context, name, sub, pic string, r route) {
 	card.Children(func() {
 		a.cover(c, pic, 120, 44, radiusTile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, name).FontSize(17).FontWeight(600).SingleLine()
+			ui.Text(c, name).FontSize(16).SingleLine()
 			ui.Text(c, sub).FontSize(14).TextColor(p.muted).SingleLine()
 		})
 	})

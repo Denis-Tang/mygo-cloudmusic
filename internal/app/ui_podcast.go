@@ -255,7 +255,7 @@ func (a *app) programRow(c *ui.Context, d *podcastData, i int, cur *netease.Trac
 		}
 		a.cover(c, cover, 96, 40, radiusTile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-			title := ui.Text(c, pr.Name).FontSize(17).FontWeight(600).SingleLine()
+			title := ui.Text(c, pr.Name).FontSize(16).SingleLine()
 			if playing {
 				title.TextColor(p.accent)
 			}
@@ -290,7 +290,7 @@ func (a *app) podcastRow(c *ui.Context, pod *netease.Podcast) {
 	row.Children(func() {
 		a.cover(c, pod.PicURL, 160, 64, radiusTile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, pod.Name).FontSize(17).FontWeight(600).SingleLine()
+			ui.Text(c, pod.Name).FontSize(16).SingleLine()
 			meta := []string{fmt.Sprintf("%d 期", pod.ProgramCount)}
 			if pod.DJ.Nickname != "" {
 				meta = append([]string{pod.DJ.Nickname}, meta...)

@@ -194,7 +194,7 @@ func (a *app) userRow(c *ui.Context, u *netease.User) {
 	row.Children(func() {
 		a.cover(c, u.AvatarURL, 120, 48, 24)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Text(c, u.Nickname).FontSize(17).FontWeight(600).SingleLine()
+			ui.Text(c, u.Nickname).FontSize(16).SingleLine()
 			if u.Signature != "" {
 				ui.Text(c, u.Signature).FontSize(15).TextColor(p.muted).SingleLine()
 			}

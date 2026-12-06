@@ -138,7 +138,7 @@ func (a *app) albumCard(c *ui.Context, al *netease.AlbumProfile) {
 		}
 		art.AnimatePose(lift, ui.Snappy)
 		art.Children(func() { a.coverFill(c, al.PicURL, 400, radiusCover) })
-		ui.Text(c, al.Name).FontSize(16).FontWeight(600).MaxLines(2).LineHeight(1.35)
+		ui.Text(c, al.Name).FontSize(15).MaxLines(2).LineHeight(1.35)
 		var meta []string
 		if a.route.page != pageArtist {
 			meta = append(meta, al.ArtistNames())

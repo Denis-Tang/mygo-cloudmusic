@@ -346,7 +346,7 @@ func (a *app) playerBar(c *ui.Context) {
 					}
 				})
 				ui.Column(c).Shrink(1).MinWidth(0).Gap(3).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, tr.Name).FontSize(17).FontWeight(600).SingleLine()
+					ui.Text(c, tr.Name).FontSize(16).SingleLine()
 					// What it is waiting on shows in place of the artists.
 					var sub string
 					color := p.muted

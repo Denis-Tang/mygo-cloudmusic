@@ -44,35 +44,75 @@ func lyricLineFont() string {
 	}
 }
 
-// blendSource paints the cover over its own blur: the same cover, at the
-// same size, sharp at the left of a wide view and easing into the blur
-// that its right shows, so that the two are one picture rather than two
-// rectangles, an edge of one set against the other.
+// blendSource paints the cover over its own heavily blurred backdrop, matching
+// the official NetEase Cloud Music player:
+//   - The sharp square cover is shown in full (never cropped): flush-left on
+//     landscape windows (width >= height), centered vertically on portrait
+//     windows (height > width).
+//   - The blurred extension aligns with the cover's own coordinate space and
+//     stretches smoothly from its open edge(s) into a soft atmospheric wash,
+//     avoiding any duplicate ghosting of the cover's center across the right
+//     side of wide windows.
 const blendSource = `package main
 
 func Fragment(dst vec4, pos vec2) vec4 {
 	s := rectSize()
-	// The cover, the whole view: its own proportions kept, its edges
-	// cropped to fill it.
 	c0 := image0Size()
+	c1 := image1Size()
+
+	if s.x > s.y*1.02 {
+		// Landscape: full square cover fitted to window height, flush left.
+		side := s.y
+		k0 := side / min(c0.x, c0.y)
+		o0 := vec2(0.0, (side-c0.y*k0)*0.5)
+		u := pos.x / side
+		v := pos.y / side
+
+		// Blur layer aligned to the same square cover, extending its right edge
+		// smoothly across the remaining width into a soft atmospheric gradient.
+		bu := clamp(u, 0.0, 0.92)
+		if u > 0.65 {
+			// Gently drift sample toward the right half's soft tone as x grows.
+			ext := smoothstep(0.65, 1.35, u)
+			bu = mix(min(u, 0.92), 0.82, ext)
+		}
+		bv := mix(clamp(v, 0.05, 0.95), 0.5, smoothstep(0.75, 1.6, u)*0.35)
+		blur := image1Sample(vec2(bu*c1.x, bv*c1.y))
+
+		if u >= 1.0 {
+			return blur
+		}
+		sharp := image0Sample((pos - o0) / k0)
+		t := smoothstep(0.42, 0.94, u)
+		return mix(sharp, blur, t)
+	}
+	if s.y > s.x*1.02 {
+		// Portrait: full square cover fitted to window width, centered vertically,
+		// feathering softly at its top and bottom edges into their own tones.
+		side := s.x
+		top := (s.y - side) * 0.5
+		u := clamp(pos.x/side, 0.02, 0.98)
+		v := (pos.y - top) / side
+		bv := clamp(v, 0.06, 0.94)
+		// Soften horizontal detail in the top/bottom atmospheric bands.
+		band := smoothstep(0.0, 0.25, max(-v, v-1.0))
+		bu := mix(u, 0.5, band*0.5)
+		blur := image1Sample(vec2(bu*c1.x, bv*c1.y))
+
+		if v <= 0.0 || v >= 1.0 {
+			return blur
+		}
+		k0 := side / min(c0.x, c0.y)
+		o0 := vec2((side-c0.x*k0)*0.5, top+(side-c0.y*k0)*0.5)
+		sharp := image0Sample((pos - o0) / k0)
+		fadeTop := smoothstep(0.0, 0.14, v)
+		fadeBot := smoothstep(0.0, 0.14, 1.0-v)
+		return mix(blur, sharp, fadeTop*fadeBot)
+	}
+	// Near-square: full sharp cover filling the window.
 	k0 := max(s.x/c0.x, s.y/c0.y)
 	o0 := (s - c0*k0) * 0.5
-	sharp := image0Sample((pos - o0) / k0)
-	// The blur of the same cover, mapped just so, that the fade between
-	// them crosses nothing but a softening of one picture.
-	c1 := image1Size()
-	k1 := max(s.x/c1.x, s.y/c1.y)
-	o1 := (s - c1*k1) * 0.5
-	blur := image1Sample((pos - o1) / k1)
-	// A wide view keeps the picture whole at its left and eases it into
-	// its blur before its right, as NetEase's own player does; a taller
-	// one keeps it whole. Fully sharp through 42% of the width, and the
-	// blur alone from 72%, which is where the words sit.
-	t := 0.0
-	if s.x > s.y*1.15 {
-		t = smoothstep(0.42, 0.72, pos.x/s.x)
-	}
-	return mix(sharp, blur, t)
+	return image0Sample((pos - o0) / k0)
 }
 `
 
@@ -83,20 +123,6 @@ var blendShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompi
 // pane; the panes only say what shows over the picture. The cover itself
 // is npHero's, which the page's opening and closing moves.
 func (a *app) immersive(c *ui.Context, tr *netease.Track, accent ui.Color, w, h float32) {
-	// The reading protections: the top, under the window's buttons; the
-	// foot, a scrim of the picture's own shade over the words and the bar
-	// rather than a shadow laid on it. It begins at the middle of the page
-	// and deepens to the foot, and bends at neither end: the darkest part
-	// of it is the foot's, where the bar sits, and nothing of it steps.
-	ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(h * 0.16).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-		p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: ui.RGBA(0, 0, 0, 0.30), At: 0}, {Color: ui.RGBA(0, 0, 0, 0), At: 1},
-		}}, 0)
-	})
-	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Top(h*npVeilTop).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-		p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: npVeilStops}, 0)
-	})
-
 	// The picture's click shows and hides the lyrics, over the band of
 	// picture above the words: under the words and the bar that come
 	// after it, which take the clicks of themselves. Resting, it hides the
@@ -138,104 +164,78 @@ func (a *app) immersive(c *ui.Context, tr *netease.Track, accent ui.Color, w, h 
 
 	// The bar at the foot, hiding once the listener rests, and the panel
 	// its [...] opens over the picture, which is placed against the window.
-	a.immBar(c, tr, accent)
+	a.immBar(c, tr, accent, w)
 	if a.npPane == paneQueue || a.npPane == paneComments {
 		a.npDrawerPanel(c, tr)
 	}
 }
 
+// clampRange constrains v to [lo, hi].
+func clampRange(v, lo, hi float32) float32 {
+	return min(max(v, lo), hi)
+}
+
+// npEdgePad is the horizontal safe inset shared by Now Playing's top controls,
+// bottom bar, and side panels.
+func npEdgePad(w float32) float32 {
+	return clampRange(w*0.024, 20, 32)
+}
+
+// npWideLyrics reports whether the window has enough width beside the full
+// square cover on the left to show the lyrics column on the blurred right side.
+func npWideLyrics(w, h float32) bool {
+	return w >= 980 && w/h >= 1.25
+}
+
 // npInfoBottom is how far above the foot the words sit: over the bar,
 // which the words keep their room from, or at the foot once the bar has
 // gone to sleep.
-func (a *app) npInfoBottom(c *ui.Context) float32 {
+func (a *app) npInfoBottom(c *ui.Context, h float32) float32 {
 	if a.npAwake(c) {
-		return playerBarHeight + 24
+		return playerBarHeight + clampRange(h*0.035, 20, 44)
 	}
-	return 28
+	return clampRange(h*0.045, 24, 54)
 }
 
-// npVeilTop is where the scrim at the foot begins, as a share of the
-// page's height. The words sit lower than it at every size, so it reaches
-// them instead of beginning at them.
-const npVeilTop = 0.50
-
-// npVeilDepth is the darkest the scrim comes, at the foot, over the bar.
-const npVeilDepth = 0.58
-
-// npVeilStops is the scrim at the foot, drawn in steps of a smooth curve:
-// nothing at its head, npVeilDepth at its foot, and flat at both ends, so
-// that its slope changes nowhere enough for the eye to find a line.
-var npVeilStops = func() []ui.GradientStop {
-	const steps = 16
-	stops := make([]ui.GradientStop, 0, steps+1)
-	for i := range steps + 1 {
-		u := float32(i) / steps
-		stops = append(stops, ui.GradientStop{
-			Color: ui.RGBA(0, 0, 0, npVeilDepth*u*u*(3-2*u)),
-			At:    u,
-		})
-	}
-	return stops
-}()
-
-// lyricGap is the space above the line sung at, over the gap the column
-// keeps between every two of its rows.
-const lyricGap = 22
-
 // infoColumn sets the song's name, its singer and the line it sings at,
-// over the picture, above the bar: big to read, kept to a width, and
-// nearer the foot of a small window than of a large one. A wide view keeps
-// the sharp left of the picture clear, and puts the words over its blur.
+// centered over the picture above the bar across every aspect ratio, matching
+// the official client's layout. When a podcast drawer opens on the right of a
+// wide window, it centers within the remaining space on the left.
 func (a *app) infoColumn(c *ui.Context, tr *netease.Track, accent ui.Color, w, h float32) {
-	compact := h < 680
-	name := float32(32)
-	artist, line := float32(16), float32(20)
-	if compact {
-		name, artist, line = 26, 14, 18
-	}
-	wide := w >= 1120 && w/h >= 1.3
-	width, lineWidth := min(w*0.64, 720), min(w*0.64, 640)
-	align := ui.Center
-	bottom := a.npInfoBottom(c)
-	var col ui.Element
-	if wide && (a.npPane == paneProgram || a.npPane == paneCaptions) {
-		// Step aside to the left of the program/captions drawer so the
-		// episode's title and host link stay clear of it.
+	edge := npEdgePad(w)
+	name := clampRange(h*0.040, 24, 38)
+	artist := clampRange(h*0.021, 14, 19)
+	line := clampRange(h*0.026, 17, 24)
+	gap := clampRange(h*0.018, 12, 18)
+	bottom := a.npInfoBottom(c, h)
+
+	left, right := edge, edge
+	if w >= 1000 && (a.npPane == paneProgram || a.npPane == paneCaptions) {
 		drawerW := min(420, max(360, w*0.3))
-		right := drawerW + 56
-		room := max(w-28-right, 240)
-		width, lineWidth = min(room, 720), min(room, 640)
-		align = ui.Start
-		col = ui.Column(c.Key("np-info")).Absolute().Left(28).Right(right).Bottom(bottom).
-			AlignItems(ui.Start).Gap(6)
-	} else if wide {
-		// Over the blur at the right, leaving the sharp cover at the left
-		// to itself: the words stand at the far side of the picture.
-		room := max(w*0.44-28, 240)
-		width, lineWidth = min(room, 720), min(room, 640)
-		align = ui.Start
-		col = ui.Column(c.Key("np-info")).Absolute().Left(w * 0.56).Right(28).Bottom(bottom).
-			AlignItems(ui.Start).Gap(6)
-	} else {
-		col = ui.Column(c.Key("np-info")).Absolute().Left(0).Right(0).Bottom(bottom).
-			AlignItems(ui.Center).Gap(6)
+		right = drawerW + edge*2
 	}
+	avail := max(w-left-right, 240)
+	width := min(avail, clampRange(w*0.66, 320, 760))
+	lineWidth := min(avail, clampRange(w*0.62, 300, 680))
+
+	col := ui.Column(c.Key("np-info")).Absolute().Left(left).Right(right).Bottom(bottom).
+		AlignItems(ui.Center).Gap(6)
 	col.Transition(ui.ElementTransition{Animation: &npSink, Position: true})
 	col.Children(func() {
 		if r := a.pl.Radio(); r != "" {
 			a.radioChip(c, r)
 		}
-		ui.Text(c, tr.Name).FontSize(name).FontWeight(700).LetterSpacing(-0.4).MaxLines(2).LineHeight(1.2).
-			Width(width).TextAlign(align).TextColor(accent)
-		a.artistLinks(c, tr, accent, accent.Mix(white, 0.15)).FontSize(artist).SingleLine()
-		a.nowLine(c, tr, line, lineWidth, align)
+		ui.Text(c, tr.Name).FontSize(name).FontWeight(600).LetterSpacing(-0.3).MaxLines(2).LineHeight(1.22).
+			Width(width).TextAlign(ui.Center).TextColor(white)
+		a.artistLinks(c, tr, white.Alpha(0.76), white).FontSize(artist).SingleLine()
+		a.nowLine(c, tr, line, lineWidth, gap, ui.Center)
 	})
 }
 
 // nowLine is the line of the lyrics the song sings at, under the song's
 // name, or what an instrumental shows instead. It draws only on the
 // cover's state, where the lyrics are not being read.
-func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width float32, align ui.Align) {
+func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width, gap float32, align ui.Align) {
 	if tr.ProgramID != 0 {
 		return
 	}
@@ -246,8 +246,8 @@ func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width float32, ali
 		if !loaded {
 			return
 		}
-		ui.Text(c, "纯音乐，请欣赏").FontSize(size * 0.7).TextColor(white.Alpha(0.82)).SingleLine().
-			TextAlign(align)
+		ui.Text(c, "纯音乐，请欣赏").FontSize(size * 0.75).TextColor(white.Alpha(0.76)).SingleLine().
+			Margin(gap, 0, 0, 0).TextAlign(align)
 		return
 	}
 	pos := pl.Position()
@@ -262,10 +262,10 @@ func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width float32, ali
 		return
 	}
 	line := lines[cur]
-	ui.Column(c).Gap(2).Width(width).AlignItems(align).Margin(lyricGap, 0, 0, 0).Children(func() {
-		ui.Text(c, line.Text).Font(lyricLineFont()).FontSize(size).FontWeight(600).TextColor(white).MaxLines(2).LineHeight(1.35).TextAlign(align)
+	ui.Column(c).Gap(3).Width(width).AlignItems(align).Margin(gap, 0, 0, 0).Children(func() {
+		ui.Text(c, line.Text).Font(lyricLineFont()).FontSize(size).FontWeight(500).TextColor(white.Alpha(0.95)).MaxLines(2).LineHeight(1.35).TextAlign(align)
 		if line.Translation != "" && a.settings.CoverTranslation {
-			ui.Text(c, line.Translation).Font(lyricLineFont()).FontSize(size * 0.62).FontWeight(400).TextColor(white.Alpha(0.82)).MaxLines(1).TextAlign(align)
+			ui.Text(c, line.Translation).Font(lyricLineFont()).FontSize(size * 0.64).FontWeight(400).TextColor(white.Alpha(0.76)).MaxLines(1).TextAlign(align)
 		}
 	})
 	// Again as the next line begins, and a little on, that the redraw of
@@ -286,22 +286,37 @@ func coverOverlayLabel(lyricsShown bool) string {
 	return "显示歌词"
 }
 
-// reading shows the song's lyrics where there is room: at the right of a
-// wide view, over a soft backing where there is not. The read keeps from
-// the top of the window and the bar at the foot; the lines follow the
-// song as it sings, and a click on one seeks to it.
+// reading shows the song's lyrics where there is room: over the blurred right
+// half beside the full square cover on wide windows, or in a centered soft
+// panel on square, portrait, and compact windows.
 func (a *app) reading(c *ui.Context, tr *netease.Track, w, h float32) {
-	wide := w >= 1120 && w/h >= 1.3
-	panel := ui.Box(c.Key("reading"))
+	edge := npEdgePad(w)
+	wide := npWideLyrics(w, h)
+	panel := ui.Column(c.Key("reading"))
 	if wide {
-		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Right(28).Grow(0).Width(min(max(w*0.3, 420), 620))
+		// Place the lyrics column over the blurred area to the right of the
+		// sharp cover's core (0..0.72*h) so the album art stays unobstructed.
+		minLeft := max(h*0.76, w*0.50)
+		avail := max(w-minLeft-edge, 360)
+		colW := min(avail, 580)
+		right := max(edge, (w-minLeft-colW)/2)
+		panel.Absolute().Top(topBar(c) + 8).Bottom(playerBarHeight + 24).Right(right).Width(colW)
 	} else {
-		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Left(max(28, (w-640)/2)).Right(max(28, (w-640)/2))
-		panel.Radius(radiusPanel).Background(ui.RGBA(14, 14, 16, 0.88)).Border(1, white.Alpha(0.1)).
-			Shadow(0, 24, 60, -20, ui.RGBA(0, 0, 0, 0.5)).Padding(12, 16)
+		panelW := min(w-2*edge, 640)
+		side := max(edge, (w-panelW)/2)
+		panel.Absolute().Top(topBar(c) + 10).Bottom(playerBarHeight + 20).Left(side).Right(side)
+		panel.Radius(radiusPanel).Background(ui.RGBA(14, 14, 16, 0.84)).Border(1, white.Alpha(0.1)).
+			Shadow(0, 24, 60, -20, ui.RGBA(0, 0, 0, 0.5)).Padding(16, 20)
 	}
 	panel.AlignItems(ui.Stretch)
-	panel.Children(func() { a.lyricsPane(c, tr, h) })
+	panel.Children(func() {
+		ui.Column(c.Key("reading-head")).Padding(0, 12, 10, 12).Gap(4).AlignItems(ui.Start).Children(func() {
+			ui.Text(c, tr.Name).FontSize(clampRange(h*0.030, 20, 28)).FontWeight(600).LetterSpacing(-0.3).
+				SingleLine().TextColor(white)
+			a.artistLinks(c, tr, white.Alpha(0.72), white).FontSize(clampRange(h*0.018, 13, 16)).SingleLine()
+		})
+		a.lyricsPane(c, tr, w, h)
+	})
 }
 
 // drawer shows what aids the playing page: what a podcast is about, or its
@@ -351,7 +366,7 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 // their left, the entries of the page, the quality, its volume and the
 // rest at their right. It shows while the listener is at it, and softens
 // away once they rest.
-func (a *app) immBar(c *ui.Context, tr *netease.Track, accent ui.Color) {
+func (a *app) immBar(c *ui.Context, tr *netease.Track, accent ui.Color, w float32) {
 	pl := a.pl
 	awake := a.npAwake(c)
 	if awake {
@@ -359,8 +374,9 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, accent ui.Color) {
 		// hiding pose.
 		c.After(npIdle - c.Now().Sub(a.npActiveAt) + 10*time.Millisecond)
 	}
-	reveal(c, ui.Column(c.Key("fc-bar")).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Background(ui.RGBA(20, 20, 22, 0.6)), awake).Children(func() {
-		ui.Row(c).Height(playerBarHeight).Padding(8, 28, 0, 28).AlignItems(ui.Center).Gap(14).Children(func() {
+	edge := npEdgePad(w)
+	reveal(c, ui.Column(c.Key("fc-bar")).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Background(ui.RGBA(0, 0, 0, 0.22)), awake).Children(func() {
+		ui.Row(c).Height(playerBarHeight).Padding(8, edge, 0, edge).AlignItems(ui.Center).Gap(14).Children(func() {
 			// What plays is named once, over the picture above: here are
 			// only what acts on it, at the left, and the page's entries at
 			// the right.

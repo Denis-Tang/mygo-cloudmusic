@@ -57,6 +57,48 @@ func TestWindowControlsAppearance(t *testing.T) {
 	}
 }
 
+// Over Now Playing in light mode, the frameless top-right window controls stay
+// light and readable instead of inheriting the light page's dark ink, and hide
+// while idle.
+func TestNowPlayingWindowControlsLightAndIdle(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("the window buttons are Windows'")
+	}
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]netease.Track{{ID: 1, Name: "宝船", Duration: 200000}})
+	a.pl.SetLyrics(nil)
+	a.nowPlaying = true
+	tt := ui.NewTester(a.view, 1180, 780)
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(npSettle)
+	tt.Move(600, 400)
+	tt.Frame()
+	for _, label := range []string{"最小化", "最大化", "关闭"} {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("awake Now Playing: no %s button", label)
+		}
+		lum := glyphLuminance(tt.Image(), r, ui.RGBA(0, 0, 0, 1))
+		if lum < 120 {
+			t.Errorf("light-mode Now Playing: %s glyph too dark (luminance %.0f)", label, lum)
+		}
+	}
+	tt.Advance(npIdle + 250*time.Millisecond)
+	tt.Frame()
+	for _, label := range []string{"最小化", "最大化", "关闭"} {
+		if _, ok := tt.Find(label); ok {
+			t.Errorf("idle Now Playing: %s button stayed visible", label)
+		}
+	}
+	tt.Move(620, 410)
+	tt.Advance(50 * time.Millisecond)
+	if _, ok := tt.Find("关闭"); !ok {
+		t.Error("waking Now Playing did not restore the close button")
+	}
+}
+
 // glyphLuminance returns the luminance of the glyph pixel farthest from the
 // page's color in the button's icon box, which the pointer leaves alone.
 func glyphLuminance(img *image.RGBA, r ui.Rect, bg ui.Color) float64 {

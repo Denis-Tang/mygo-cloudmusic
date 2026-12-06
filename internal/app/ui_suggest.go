@@ -127,7 +127,13 @@ func (a *app) searchField(c *ui.Context) {
 				panel.AttachTo(field, ui.AnchorBottomStart, ui.AnchorTopStart).
 					Width(430).Padding(7).Margin(9, 0, 0, 0).Radius(radiusCard).
 					Background(p.bg).Border(1, p.hairline).
-					Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2))
+					Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).
+					TransformOrigin(0, 0).
+					Transition(ui.ElementTransition{
+						Animation: &ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.04}},
+						Enter:     &ui.Motion{Y: -8, Scale: 0.97},
+						Exit:      &ui.Motion{Y: -4, Scale: 0.98},
+					})
 				option := func(key, label string) ui.Element {
 					row := cb.Item(key).MinHeight(44).Padding(7, 11).Gap(11).Radius(radiusRow - 2).AlignItems(ui.Center).Label(label)
 					rg := ui.Transparent
