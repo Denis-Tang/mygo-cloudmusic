@@ -177,11 +177,34 @@ const dailyRate = 60
 // far out as out.
 func recordOut(out float32) float32 { return 30 + 46*out }
 
-// dailyPlaying reports whether the day's songs are what plays, and whether
-// they play now rather than paused.
+// playDaily remembers the queue before the player checks whether a track is filtered.
+func (a *app) playDaily(songs []netease.Track, start int) {
+	if len(songs) == 0 {
+		return
+	}
+	a.dailyQueue = make([]int64, len(songs))
+	for i, song := range songs {
+		a.dailyQueue[i] = song.ID
+	}
+	a.pl.PlayQueue(songs, start)
+}
+
+func (a *app) queueIsDaily() bool {
+	q := a.pl.Queue()
+	if len(q) == 0 || len(q) != len(a.dailyQueue) {
+		return false
+	}
+	for i, song := range q {
+		if song.ID != a.dailyQueue[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// dailyPlaying reports whether the daily queue plays or is paused.
 func (a *app) dailyPlaying() (ours, playing bool) {
-	q, cur := a.pl.Queue(), a.pl.Current()
-	if cur == nil || len(q) != len(a.daily) || len(q) == 0 || q[0].ID != a.daily[0].ID || q[len(q)-1].ID != a.daily[len(q)-1].ID {
+	if a.pl.Current() == nil || !a.queueIsDaily() {
 		return false, false
 	}
 	return true, a.pl.Playing()
@@ -343,7 +366,7 @@ func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playin
 		if ours {
 			a.pl.TogglePlay()
 		} else {
-			a.pl.PlayQueue(songs, firstPlayable(songs))
+			a.playDaily(songs, firstPlayable(songs))
 		}
 	}
 }
@@ -377,7 +400,7 @@ func (a *app) dailyPicks(c *ui.Context, songs []netease.Track, ours bool) {
 				a.songMenu(c, row, tr, 0, white.Alpha(0.82))
 			})
 			if row.Clicked() {
-				a.pl.PlayQueue(songs, i)
+				a.playDaily(songs, i)
 			}
 		}
 	})
@@ -504,13 +527,13 @@ func (a *app) dailyPage(c *ui.Context) {
 						if a.pl.Shuffle() {
 							a.pl.ToggleShuffle()
 						}
-						a.pl.PlayQueue(songs, firstPlayable(songs))
+						a.playDaily(songs, firstPlayable(songs))
 					}
 					if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
 						if !a.pl.Shuffle() {
 							a.pl.ToggleShuffle()
 						}
-						a.pl.PlayQueue(songs, firstPlayable(songs))
+						a.playDaily(songs, firstPlayable(songs))
 					}
 				})
 			})

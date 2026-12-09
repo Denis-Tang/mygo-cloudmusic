@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/trackfilter"
 )
 
 // Radios play on without end: the personal FM, in one of its modes, as
@@ -62,10 +63,10 @@ func (a *app) likedPlaylist() int64 {
 func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 	return func(got func([]netease.Track)) {
 		var fetch func() ([]netease.Track, error)
-		filter := a.settings.FilterOther
+		options := trackfilter.Options{ByDate: a.settings.FilterOther}
 		switch {
 		case strings.HasPrefix(name, "fm:"):
-			filter = a.settings.FilterFM
+			options.ByDate = a.settings.FilterFM
 			mode := strings.TrimPrefix(name, "fm:")
 			fetch = func() ([]netease.Track, error) { return netease.PersonalFM(mode) }
 		case name == heartRadio:
@@ -90,13 +91,9 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 				if err != nil {
 					break
 				}
-				tracks = playable(more)
+				tracks = a.filter.Apply(playable(more), options)
 			}
-			if filter {
-				a.filterKept(tracks, func(kept []netease.Track) { a.post(func() { got(kept) }) })
-			} else {
-				a.post(func() { got(tracks) })
-			}
+			a.post(func() { got(tracks) })
 		}()
 	}
 }

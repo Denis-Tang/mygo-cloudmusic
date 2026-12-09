@@ -22,8 +22,7 @@ func TestDateFilterScopes(t *testing.T) {
 	a := newTestApp()
 	a.settings = defaultSettings()
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
-	a.pubLoaded = true
-	a.pubTimes = map[int64]int64{8: blockCutoff.UnixMilli()}
+	a.filter.Store.SetAlbumTime(8, blockCutoff.UnixMilli())
 	a.pl.Blocked = a.blocked
 	songs := []netease.Track{{ID: 1, Album: netease.Album{ID: 8}}}
 	a.pl.PlayQueue(songs, 0)

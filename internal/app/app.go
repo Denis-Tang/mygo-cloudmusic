@@ -15,6 +15,7 @@ import (
 	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/trackfilter"
 )
 
 // The least a window may be: small enough for a laptop, large enough that
@@ -165,19 +166,17 @@ type app struct {
 	// answered, and those asked about: see ui_like.go.
 	likedPrograms, askedPrograms map[int64]bool
 
-	daily     []netease.Track
-	dailySpin spinState // the record on the daily card
-	dailyBars barState  // the bars on its play button
-	// The album publish times kept, and whether they are read and new:
-	// see albumtime.go. They are for the main thread alone.
-	pubLoaded   bool
-	pubTimes    map[int64]int64
-	pubAsked    map[int64]bool
-	pubDirty    bool
+	daily      []netease.Track
+	dailyQueue []int64
+	dailySpin  spinState // the record on the daily card
+	dailyBars  barState  // the bars on its play button
+	filter     *trackfilter.Filter
+	pubAsked   map[int64]bool
 	featured    []netease.Playlist
 	charts      []netease.Playlist
 	homeErr     string
 	homeLoading bool
+	homeSeq     uint64
 	homeAt      time.Time // when what the home page shows was asked for
 
 	playlists map[int64]*netease.Playlist
@@ -277,14 +276,15 @@ type app struct {
 	update     *mygo.Update // the newer version the feed offers, or nil
 	checkedAt  time.Time    // when the feed was last asked, for checkUpdatesSoon
 
+	post func(func())
+
 	restored     bool   // playback picked up where it was left
 	savedSession string // the session as last kept
 	sessionDue   bool   // a save of the session is due
 }
 
-// post runs fn on the main thread and redraws both windows. Without a
-// window, as in tests, it drops fn.
-func (a *app) post(fn func()) {
+// postToWindow runs fn on the main thread and redraws both windows.
+func (a *app) postToWindow(fn func()) {
 	if a.win == nil {
 		return
 	}
@@ -344,6 +344,7 @@ func Run() error {
 		biliLocals:  map[int64]player.Local{},
 		pubAsked:    map[int64]bool{},
 	}
+	a.post = a.postToWindow
 	moveOldData()
 	if dir, err := mygo.App.Path(mygo.PathUserData); err == nil {
 		if _, err := diag.Setup(dir); err != nil {
@@ -354,6 +355,7 @@ func Run() error {
 	a.useUpdater()
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
+		a.filter = newFilter()
 		a.settings.applyAppearance()
 		a.npPane = a.lyricsPaneChosen()
 		// Before the window: on Windows it lays out its content as it is

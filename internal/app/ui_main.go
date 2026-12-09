@@ -12,6 +12,7 @@ import (
 
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/diag"
+	"netease-music-mygo/internal/trackfilter"
 )
 
 // fullSidebar is how wide the sidebar is, as the settings show it.
@@ -617,45 +618,50 @@ func (a *app) centered(c *ui.Context, err string, retry func()) {
 
 // Loading what the pages show.
 
+var dailySongs = netease.DailySongs
+
 func (a *app) loadHome() {
 	a.homeLoading, a.homeErr = true, ""
-	profile := a.profile
-	filter := a.settings.FilterDaily
+	a.homeSeq++
+	seq, profile := a.homeSeq, a.profile
+	options := trackfilter.Options{ByDate: a.settings.FilterDaily}
 	at := time.Now()
 	if profile != nil {
 		go func() {
 			rec, err := netease.RecommendedPlaylists()
 			a.post(func() {
-				if err == nil && a.profile == profile {
+				if err == nil && a.homeSeq == seq && a.profile == profile {
 					a.recPlaylists = rec
 				}
 			})
 		}()
 	}
 	go func() {
-		daily, err := netease.DailySongs()
-		done := func(songs []netease.Track) {
-			a.post(func() {
-				if a.profile != profile || a.settings.FilterDaily != filter {
-					return
-				}
-				a.homeLoading = false
-				if err != nil && len(a.daily) == 0 {
-					// Loading the new day's again, what shows stays, to try
-					// once more.
-					a.homeErr = "无法连接网易云音乐，请检查网络"
-					return
-				}
-				a.homeErr = ""
-				a.daily = songs
-				a.homeAt = at
-			})
-		}
-		if filter {
-			a.filterKept(daily, done)
-		} else {
-			done(daily)
-		}
+		daily, err := dailySongs()
+		kept := a.filter.Apply(daily, options)
+		a.post(func() {
+			if a.homeSeq != seq || a.profile != profile || a.settings.FilterDaily != options.ByDate {
+				return
+			}
+			a.homeLoading = false
+			if err != nil && len(a.daily) == 0 {
+				a.homeErr = "无法连接网易云音乐，请检查网络"
+				return
+			}
+			a.homeErr = ""
+			a.daily = kept
+			a.homeAt = at
+			if options.ByDate {
+				// An album still unknown after the batch gets a follow-up lookup.
+				a.pruneDaily(func(s netease.Track) bool {
+					if s.ProgramID != 0 || s.ID < 0 {
+						return false
+					}
+					t, known := a.albumTime(s.Album.ID)
+					return known && t >= blockCutoff.UnixMilli()
+				})
+			}
+		})
 	}()
 }
 
