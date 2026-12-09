@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"runtime"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
@@ -771,17 +770,17 @@ func (a *app) mineSidebar(c *ui.Context) {
 	})
 	if a.mineSrc == mineBili {
 		kept := a.biliKept()
-		a.sideGroup(c, "哔哩哔哩歌单", len(kept), &a.biliPLCollapsed, func() { a.openBiliNew() })
+		a.sideGroup(c, "哔哩哔哩歌单", &a.biliPLCollapsed, func() { a.openBiliNew() })
 		if !a.biliPLCollapsed {
 			a.biliPlaylistRows(c, kept)
 		}
 		return
 	}
-	a.sideGroup(c, "创建的歌单", len(a.mine), &a.mineListCollapsed, func() { a.newPlaylist(nil) })
+	a.sideGroup(c, "创建的歌单", &a.mineListCollapsed, func() { a.newPlaylist(nil) })
 	if !a.mineListCollapsed {
 		a.playlistRows(c, a.mine, true)
 	}
-	a.sideGroup(c, "收藏的歌单", len(a.saved), &a.savedCollapsed, nil)
+	a.sideGroup(c, "收藏的歌单", &a.savedCollapsed, nil)
 	if !a.savedCollapsed {
 		a.playlistRows(c, a.saved, false)
 	}
@@ -827,9 +826,9 @@ func (a *app) mineSourceSwitch(c *ui.Context) {
 	})
 }
 
-// sideGroup is a heading of the sidebar's playlists: its name, how many it
-// holds, and the arrow that folds it, with a way to make one beside it.
-func (a *app) sideGroup(c *ui.Context, title string, count int, collapsed *bool, plus func()) {
+// sideGroup is a heading of the sidebar's playlists: its name and the arrow
+// that folds it, with a way to make one beside it.
+func (a *app) sideGroup(c *ui.Context, title string, collapsed *bool, plus func()) {
 	p := a.pal
 	ui.Row(c.Key(title)).Width(fullSidebar - 38).AlignItems(ui.Center).Margin(8, 0, 2, 0).Gap(4).Children(func() {
 		b := ui.ButtonBase(c.Key("toggle")).Grow(1).Height(32).PaddingX(12).Gap(6).Radius(radiusRow).
@@ -844,7 +843,7 @@ func (a *app) sideGroup(c *ui.Context, title string, count int, collapsed *bool,
 		}
 		b.Background(b.AnimateColor("bg", hb, ui.Animation{Duration: 120 * time.Millisecond}))
 		b.Children(func() {
-			ui.Text(c, title+" "+strconv.Itoa(count)).FontSize(sideFont(11.5)).TextColor(p.faint).Grow(1).SingleLine()
+			ui.Text(c, title).FontSize(sideFont(11.5)).TextColor(p.faint).Grow(1).SingleLine()
 			arrow := iconDown
 			if *collapsed {
 				arrow = iconForward

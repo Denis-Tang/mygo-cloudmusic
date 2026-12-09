@@ -298,4 +298,11 @@ func TestSidebarFrames(t *testing.T) {
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
 	save("sidebar-dark-netease", tt)
+
+	a.pl.Cue(a.playlists[10].Tracks)
+	a.pl.SetStream(&netease.Stream{Level: "jymaster"})
+	a.nowPlaying = true
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	save("np-left-controls", tt)
 }

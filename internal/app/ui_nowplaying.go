@@ -413,8 +413,11 @@ func qualityBadge(c *ui.Context, st *netease.Stream, gold ui.Color) {
 	case "jymaster":
 		label = "母带"
 	}
+	// The icon buttons beside it carry 8-point hit padding on each side (plus
+	// the chevron's inner inset), so add matching left breathing room to keep
+	// all three left controls visually equidistant.
 	ui.Text(c, label).FontSize(12).FontWeight(600).LetterSpacing(0.6).TextColor(gold).
-		Padding(1, 6).Radius(radiusTile-2).Border(1, gold.Alpha(0.55))
+		Padding(1, 6).Margin(0, 0, 0, 10).Radius(radiusTile-2).Border(1, gold.Alpha(0.55))
 }
 
 // stageBar is gone with the stage: Now Playing's controls live under the
