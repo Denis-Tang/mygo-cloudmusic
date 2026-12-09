@@ -57,6 +57,9 @@ func (a *app) likedPlaylist() int64 {
 	return 0
 }
 
+var personalFM = netease.PersonalFM
+var heartMode = netease.HeartMode
+
 // radioFeed returns what gives the radio name more tracks: it loads them
 // on a goroutine, and gives them to got on the main thread, none if it
 // cannot.
@@ -66,9 +69,10 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 		options := trackfilter.Options{ByDate: a.settings.FilterOther}
 		switch {
 		case strings.HasPrefix(name, "fm:"):
-			options.ByDate = a.settings.FilterFM
+			options = trackfilter.Options{ByDate: a.settings.FilterFM, ByAI: a.settings.FilterAI, Blocked: a.blockedArtists()}
 			mode := strings.TrimPrefix(name, "fm:")
-			fetch = func() ([]netease.Track, error) { return netease.PersonalFM(mode) }
+			fm := personalFM
+			fetch = func() ([]netease.Track, error) { return fm(mode) }
 		case name == heartRadio:
 			// More like the last song queued, from the song it began with.
 			q, pid := a.pl.Queue(), a.likedPlaylist()
@@ -77,14 +81,14 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 				return
 			}
 			start, last := q[0].ID, q[len(q)-1].ID
-			fetch = func() ([]netease.Track, error) { return netease.HeartMode(last, start, pid) }
+			heart := heartMode
+			fetch = func() ([]netease.Track, error) { return heart(last, start, pid) }
 		default:
 			got(nil)
 			return
 		}
 		go func() {
-			// The FM gives a song or three at a time, some of them VIP
-			// songs the listener may not play: ask again for those.
+			// The FM gives a few songs at a time, so ask again if none can play.
 			var tracks []netease.Track
 			for tries := 0; tries < 3 && len(tracks) == 0; tries++ {
 				more, err := fetch()
@@ -93,7 +97,12 @@ func (a *app) radioFeed(name string) func(got func([]netease.Track)) {
 				}
 				tracks = a.filter.Apply(playable(more), options)
 			}
-			a.post(func() { got(tracks) })
+			a.post(func() {
+				got(tracks)
+				if options.ByAI && len(tracks) > 0 {
+					go a.filter.ResolveAI(tracks)
+				}
+			})
 		}()
 	}
 }
@@ -179,6 +188,8 @@ func (a *app) startHeartMode() {
 	r := route{page: pageFM, query: heartRadio}
 	a.requestPlay(r)
 	a.radioStarting = heartRadio
+	options := trackfilter.Options{ByDate: a.settings.FilterOther}
+	fetch := heartMode
 	go func() {
 		if seed == nil {
 			if liked == nil {
@@ -193,7 +204,10 @@ func (a *app) startHeartMode() {
 		var more []netease.Track
 		var err error
 		if seed != nil {
-			more, err = netease.HeartMode(seed.ID, seed.ID, pid)
+			more, err = fetch(seed.ID, seed.ID, pid)
+			if err == nil {
+				more = a.filter.Apply(playable(more), options)
+			}
 		}
 		a.post(func() {
 			if !a.takePlay(r) {
@@ -207,7 +221,6 @@ func (a *app) startHeartMode() {
 				a.toast = "心动模式暂时无法开启，请稍后再试"
 				return
 			}
-			more = playable(more)
 			if fromPlaying && a.pl.Current() != nil && a.pl.Current().ID == seed.ID {
 				a.pl.RadioFrom(heartRadio, more, a.radioFeed(heartRadio))
 				return

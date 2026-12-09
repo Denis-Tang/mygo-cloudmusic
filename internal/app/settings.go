@@ -60,6 +60,11 @@ type settings struct {
 	FilterDaily bool `json:"filterDaily"`
 	FilterFM    bool `json:"filterFM"`
 	FilterOther bool `json:"filterOther"`
+	// FilterAI enables smart artist-cadence and metadata AI-song filtering in
+	// daily recommendations and personal FM.
+	FilterAI bool `json:"filterAI"`
+	// BlockedArtists holds artists the listener explicitly muted.
+	BlockedArtists []blockedArtist `json:"blockedArtists,omitempty"`
 	// CollectTo is where a Bilibili playlist is collected: here, on this
 	// machine (collectHere), or on the site (collectCloud).
 	CollectTo string `json:"collectTo"`
@@ -75,7 +80,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, CollectTo: collectHere}
+	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere}
 }
 
 // Where collecting a Bilibili playlist puts it.

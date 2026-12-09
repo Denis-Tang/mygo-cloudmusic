@@ -624,7 +624,16 @@ func (a *app) loadHome() {
 	a.homeLoading, a.homeErr = true, ""
 	a.homeSeq++
 	seq, profile := a.homeSeq, a.profile
-	options := trackfilter.Options{ByDate: a.settings.FilterDaily}
+	options := trackfilter.Options{
+		ByDate:  a.settings.FilterDaily,
+		ByAI:    a.settings.FilterAI,
+		Blocked: a.blockedArtists(),
+	}
+	current := func() bool {
+		return a.homeSeq == seq && a.profile == profile &&
+			a.settings.FilterDaily == options.ByDate && a.settings.FilterAI == options.ByAI
+	}
+	fetchDaily := dailySongs
 	at := time.Now()
 	if profile != nil {
 		go func() {
@@ -637,10 +646,10 @@ func (a *app) loadHome() {
 		}()
 	}
 	go func() {
-		daily, err := dailySongs()
+		daily, err := fetchDaily()
 		kept := a.filter.Apply(daily, options)
 		a.post(func() {
-			if a.homeSeq != seq || a.profile != profile || a.settings.FilterDaily != options.ByDate {
+			if !current() {
 				return
 			}
 			a.homeLoading = false
@@ -651,15 +660,26 @@ func (a *app) loadHome() {
 			a.homeErr = ""
 			a.daily = kept
 			a.homeAt = at
-			if options.ByDate {
+			a.pruneDaily(func(s netease.Track) bool {
+				if a.hasBlockedArtist(s) {
+					return true
+				}
+				if !options.ByDate || s.ProgramID != 0 || s.ID < 0 {
+					return false
+				}
 				// An album still unknown after the batch gets a follow-up lookup.
-				a.pruneDaily(func(s netease.Track) bool {
-					if s.ProgramID != 0 || s.ID < 0 {
-						return false
-					}
-					t, known := a.albumTime(s.Album.ID)
-					return known && t >= blockCutoff.UnixMilli()
-				})
+				t, known := a.albumTime(s.Album.ID)
+				return known && t >= blockCutoff.UnixMilli()
+			})
+			if options.ByAI {
+				go func(songs []netease.Track) {
+					a.filter.ResolveAI(songs)
+					a.post(func() {
+						if current() && a.homeAt == at {
+							a.pruneDaily(a.filter.IsAI)
+						}
+					})
+				}(a.daily)
 			}
 		})
 	}()

@@ -90,7 +90,9 @@ func (a *app) restoreSession() {
 		return
 	}
 	a.savedSession = string(b)
+	a.restoringRadio = s.Radio
 	a.pl.Restore(s)
+	a.restoringRadio = ""
 	if s.Radio != "" && a.pl.Current() != nil {
 		a.pl.AttachRadio(s.Radio, a.radioFeed(s.Radio))
 	}

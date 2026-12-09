@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"time"
 
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
@@ -18,7 +19,10 @@ func newTestApp() *app {
 		filter: &trackfilter.Filter{
 			Store:          trackfilter.NewStore(""),
 			Cutoff:         blockCutoff,
+			AIEra:          aiEraCutoff,
+			Now:            func() time.Time { return blockCutoff },
 			FetchAlbumTime: func(int64) (int64, error) { return 0, errors.New("offline") },
+			FetchArtist:    func(int64) (*netease.ArtistSnapshot, error) { return nil, errors.New("offline") },
 		},
 		post:       func(func()) {},
 		lyricAt:    -1, queueAt: -1,

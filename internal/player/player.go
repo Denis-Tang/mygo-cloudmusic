@@ -686,7 +686,7 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 	p.announce(&t, nil)
 	if blocked {
 		p.loading, p.playing = false, false
-		p.err = "这首歌已被发行日期过滤"
+		p.err = "这首歌已被过滤"
 		p.sync()
 		return
 	}

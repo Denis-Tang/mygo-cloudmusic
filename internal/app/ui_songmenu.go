@@ -85,6 +85,16 @@ func (a *app) songMenu(c *ui.Context, row ui.Element, tr *netease.Track, pid int
 		if tr.Album.ID != 0 {
 			item(iconCover, "查看专辑："+tr.Album.Name, func() { a.openPage(route{page: pageAlbum, id: tr.Album.ID}) })
 		}
+		for _, ar := range tr.Artists {
+			if ar.ID > 0 {
+				if a.isArtistBlocked(ar.ID) {
+					item(iconX, "恢复推荐："+ar.Name, func() { a.unblockArtist(ar.ID) })
+				} else {
+					item(iconX, "不再推荐："+ar.Name, func() { a.blockArtist(ar.ID, ar.Name) })
+				}
+				break
+			}
+		}
 		ui.Box(c).Height(0.5).Margin(4, 8).Background(edge)
 		item(iconCopy, "复制歌名", func() { copyText(tr.Name) })
 		item(iconCopy, "复制歌名和歌手", func() { copyText(tr.Name + " - " + tr.ArtistNames()) })

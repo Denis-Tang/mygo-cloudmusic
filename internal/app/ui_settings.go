@@ -219,6 +219,25 @@ func (a *app) settingsView(c *ui.Context) {
 			}
 		})
 
+		group("AI 歌曲过滤", func() {
+			ui.Column(c.Key("filter-ai")).Padding(16, 20).Gap(4).Children(func() {
+				if ui.Checkbox(c, &s.FilterAI, "智能识别并拦截 AI 批量歌手（每日推荐、私人 FM）").Changed() {
+					s.save()
+					a.loadHome()
+				}
+				ui.Text(c, "自动检查 2024 年后发行的新歌，按歌手发片频率、无厂牌单曲占比与 AI 标记识别，不影响正常真人新歌").
+					FontSize(12).TextColor(p.faint).Padding(0, 0, 0, 26)
+			})
+			for _, ba := range s.BlockedArtists {
+				ui.Box(c.Key(ba.ID)).Children(func() {
+					row("已不再推荐："+ba.Name, "每日推荐和私人 FM 中不再出现", func() {
+						iconButton(c.Key("restore"), iconX, 16, p.muted, "恢复推荐："+ba.Name).
+							OnClick(func() { a.unblockArtist(ba.ID) })
+					})
+				})
+			}
+		})
+
 		group("发行日期过滤（2026-02-27 起）", func() {
 			ui.Box(c.Key("filter-daily")).Padding(16, 20).Children(func() {
 				if ui.Checkbox(c, &s.FilterDaily, "每日推荐").Changed() {

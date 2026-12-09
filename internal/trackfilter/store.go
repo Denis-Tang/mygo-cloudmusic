@@ -78,7 +78,7 @@ func (s *Store) Verdict(id int64, now time.Time) (Verdict, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.ai.values[id]
-	if !ok || now.Unix()-v.CheckedAt >= int64(verdictTTL/time.Second) {
+	if !ok || !v.fresh(now) {
 		return Verdict{}, false
 	}
 	return v, true
@@ -89,6 +89,22 @@ func (s *Store) SetVerdict(id int64, v Verdict) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ai.set(id, v)
+}
+
+func (v Verdict) fresh(now time.Time) bool {
+	return now.Unix()-v.CheckedAt < int64(verdictTTL/time.Second)
+}
+
+// Another feed may have saved a verdict while this one was looking it up.
+func (s *Store) setNewVerdict(id int64, v Verdict, now time.Time) bool {
+	s.loadFiles()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if old, ok := s.ai.values[id]; ok && old.fresh(now) {
+		return false
+	}
+	s.ai.set(id, v)
+	return true
 }
 
 func (m *diskMap[V]) set(id int64, value V) {
