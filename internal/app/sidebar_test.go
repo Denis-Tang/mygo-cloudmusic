@@ -252,6 +252,115 @@ func TestSidebarLogoBreathColor(t *testing.T) {
 	}
 }
 
+// The player bar's album cover aligns on the same left edge as the sidebar's
+// icons and playlist covers.
+func TestPlayerBarCoverAlignedWithSidebar(t *testing.T) {
+	a := editTestApp()
+	a.pl.Cue(a.playlists[10].Tracks)
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	nav, ok := tt.Find("为你推荐")
+	if !ok {
+		t.Fatal("no nav row")
+	}
+	cov, ok := tt.Find("播放栏封面")
+	if !ok {
+		t.Fatal("no player bar cover")
+	}
+	if want := nav.X + 12; cov.X != want {
+		t.Errorf("player bar cover starts at x=%g, want %g (sidebar content axis)", cov.X, want)
+	}
+}
+
+// Toggling the sidebar animates its width nonlinearly rather than snapping
+// away or back in one frame.
+func TestSidebarCollapseAnimatesSmoothly(t *testing.T) {
+	a := editTestApp()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	if err := tt.Click("收起侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	midClose := a.sidebarWidth()
+	if midClose <= 0 || midClose >= fullSidebar {
+		t.Fatalf("mid-collapse width=%g, want strictly between 0 and %d", midClose, fullSidebar)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if got := a.sidebarWidth(); got != 0 {
+		t.Fatalf("settled collapsed width=%g, want 0", got)
+	}
+
+	if err := tt.Click("展开侧栏"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	midOpen := a.sidebarWidth()
+	if midOpen <= 0 || midOpen >= fullSidebar {
+		t.Fatalf("mid-expand width=%g, want strictly between 0 and %d", midOpen, fullSidebar)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if got := a.sidebarWidth(); got != fullSidebar {
+		t.Fatalf("settled expanded width=%g, want %d", got, fullSidebar)
+	}
+}
+
+// Dragging the sidebar's right border resizes it within [minSidebar, maxSidebar]
+// and stretches the nav rows with it.
+func TestSidebarDragResize(t *testing.T) {
+	a := editTestApp()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	h, ok := tt.Find("调整侧栏宽度")
+	if !ok {
+		t.Fatal("no sidebar resize handle")
+	}
+	x0, y0 := h.X+h.W/2, h.Y+h.H/2
+	tt.Press(x0, y0)
+	tt.Frame()
+
+	tt.Move(x0+50, y0)
+	tt.Frame()
+	tt.Frame()
+	if got, want := a.sidebarWidth(), float32(fullSidebar+50); got != want {
+		t.Fatalf("after +50 drag width=%g, want %g", got, want)
+	}
+	nav, ok := tt.Find("为你推荐")
+	if !ok || nav.W != float32(fullSidebar+50-38) {
+		t.Fatalf("nav row did not stretch with sidebar: got %+v", nav)
+	}
+
+	// Clamp at maxSidebar and minSidebar.
+	tt.Move(x0+240, y0)
+	tt.Frame()
+	tt.Frame()
+	if got := a.sidebarWidth(); got != maxSidebar {
+		t.Fatalf("over-widened width=%g, want clamped %d", got, maxSidebar)
+	}
+
+	tt.Move(x0-240, y0)
+	tt.Frame()
+	tt.Frame()
+	if got := a.sidebarWidth(); got != minSidebar {
+		t.Fatalf("over-narrowed width=%g, want clamped %d", got, minSidebar)
+	}
+
+	tt.Release(x0-240, y0)
+	tt.Frame()
+	if a.sidebarResizing {
+		t.Error("sidebarResizing stayed true after release")
+	}
+}
+
 // With NM_FRAMES set, saves sidebar renders in light and dark mode for visual
 // inspection of logo tint, top alignment, and the playlist source switch.
 func TestSidebarFrames(t *testing.T) {
@@ -275,6 +384,7 @@ func TestSidebarFrames(t *testing.T) {
 	}
 
 	a := editTestApp()
+	a.pl.Cue(a.playlists[10].Tracks)
 	a.biliPlaylists = []biliPlaylist{
 		{ID: 900, Name: "日系翻唱与 Live 收藏", Mode: "songs", Collected: true},
 		{ID: 901, Name: "纯音乐 BGM 精选", Mode: "songs", Collected: true},
@@ -282,27 +392,22 @@ func TestSidebarFrames(t *testing.T) {
 	tt := ui.NewTester(a.view, 960, 720)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tt.Frame()
-	save("sidebar-light-netease", tt)
+	save("sidebar-light-aligned", tt)
 
-	if err := tt.Click("看哔哩哔哩歌单"); err != nil {
+	// Widened sidebar (360px).
+	a.settings.SidebarWidth = 360
+	tt.Frame()
+	save("sidebar-light-wide", tt)
+
+	// Reset and capture mid-collapse nonlinear frame.
+	a.settings.SidebarWidth = 0
+	tt.SetPreferences(ui.Preferences{ReduceMotion: false})
+	tt.Frame()
+	if err := tt.Click("收起侧栏"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
-	save("sidebar-light-bili", tt)
-
-	tt.SetDark(true)
-	if err := tt.Click("看网易云歌单"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(500 * time.Millisecond)
+	tt.Advance(110 * time.Millisecond)
 	tt.Frame()
-	save("sidebar-dark-netease", tt)
-
-	a.pl.Cue(a.playlists[10].Tracks)
-	a.pl.SetStream(&netease.Stream{Level: "jymaster"})
-	a.nowPlaying = true
-	tt.Advance(500 * time.Millisecond)
-	tt.Frame()
-	save("np-left-controls", tt)
+	save("sidebar-mid-collapse", tt)
 }

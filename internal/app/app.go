@@ -137,6 +137,11 @@ type app struct {
 	crashed string
 	pal     palette
 
+	sidebarCurW     float32 // animated sidebar width on the current frame
+	sidebarReady    bool    // sidebarCurW has been seeded by viewBody
+	sidebarResizing bool    // pointer is dragging the sidebar's right border
+	sidebarDragRaw  float32 // unclamped width while dragging past min/max bounds
+
 	frameDark bool // the appearance the window's frame was drawn in
 
 	taskbar taskbarControls // the taskbar button's thumbnail toolbar (Windows)

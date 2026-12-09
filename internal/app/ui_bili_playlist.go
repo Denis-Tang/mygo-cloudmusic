@@ -429,7 +429,7 @@ func (a *app) biliPlaylistGroup(c *ui.Context, lists []*biliPlaylist, imported b
 func (a *app) biliPlaylistRow(c *ui.Context, pl *biliPlaylist, i, count int, group string, move func(steps int)) {
 	p := a.pal
 	selected := a.route.page == pageBiliPlaylist && a.route.id == pl.ID && !a.nowPlaying
-	b := ui.ButtonBase(c.Key(pl.ID)).Width(fullSidebar - 38).Height(42).PaddingX(12).Gap(11).Radius(radiusRow).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
+	b := ui.ButtonBase(c.Key(pl.ID)).Width(a.sidebarRowWidth()).Height(42).PaddingX(12).Gap(11).Radius(radiusRow).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
 	pb := ui.Transparent
 	switch {
 	case selected:

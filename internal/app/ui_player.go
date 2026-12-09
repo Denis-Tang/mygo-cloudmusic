@@ -306,7 +306,7 @@ func (a *app) playerBar(c *ui.Context) {
 	// narrower, the middle shrinks, and what plays keeps room
 	// for its cover, some of its title and its heart.
 	const controls = 38 + 3*36 + 3*8 // collection, lyrics, queue and the speaker, and the gaps between
-	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Padding(8, 28, 0, 28).Gap(20).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Padding(8, 28, 0, sidebarContentLeft).Gap(20).AlignItems(ui.Center).Children(func() {
 		// What plays.
 		ui.Row(c).Grow(1).Basis(0).MinWidth(150).Children(func() {
 			if tr == nil {

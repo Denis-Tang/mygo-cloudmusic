@@ -14,11 +14,24 @@ import (
 	"netease-music-mygo/internal/trackfilter"
 )
 
-// fullSidebar is how wide the sidebar is, as the settings show it.
-const fullSidebar = 290
+// fullSidebar is the default sidebar width; dragging its right border stays
+// within [minSidebar, maxSidebar].
+const (
+	fullSidebar = 290
+	minSidebar  = 240
+	maxSidebar  = 380
+)
 
-// sidebarPad anchors the shared top controls and the sidebar's edges.
-const sidebarPad = 14
+// sidebarPad anchors the shared top controls and the sidebar's edges, and
+// sidebarContentLeft is the shared left axis of icons, playlist covers, and
+// the player bar's album cover.
+const (
+	sidebarPad         = 14
+	sidebarContentLeft = sidebarPad + 12
+)
+
+// sidebarAnim is the nonlinear spring that glides the sidebar open and shut.
+var sidebarAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 360 * time.Millisecond, Bounce: 0}}
 
 // sideScale is how much larger the sidebar's words are than the rest of the
 // app's, and its entries with them: the sidebar reads at a glance, and the
@@ -30,11 +43,29 @@ const sideScale = 1.25
 // display scales that measure the letters in pixels, as 125% does.
 func sideFont(size float32) float32 { return max(11, float32(math.Round(float64(size*sideScale)))) }
 
-// sidebarWidth is how wide the sidebar is now: nothing, hidden, where a
-// button of the page top's brings it back.
-func (a *app) sidebarWidth() float32 {
-	if a.settings.Sidebar {
+func clampSidebarWidth(w float32) float32 { return max(minSidebar, min(w, maxSidebar)) }
+
+// targetSidebarWidth is the width the sidebar opens to, from settings or the
+// default.
+func (a *app) targetSidebarWidth() float32 {
+	if a.settings.SidebarWidth <= 0 {
 		return fullSidebar
+	}
+	return clampSidebarWidth(a.settings.SidebarWidth)
+}
+
+// sidebarRowWidth is the width of a full-span row inside the sidebar's scroll
+// list, following the sidebar's current target width.
+func (a *app) sidebarRowWidth() float32 { return a.targetSidebarWidth() - 38 }
+
+// sidebarWidth is how wide the sidebar is now: animated toward
+// targetSidebarWidth when open, or 0 when collapsed.
+func (a *app) sidebarWidth() float32 {
+	if a.sidebarReady {
+		return a.sidebarCurW
+	}
+	if a.settings.Sidebar {
+		return a.targetSidebarWidth()
 	}
 	return 0
 }
@@ -117,7 +148,28 @@ func (a *app) viewBody(c *ui.Context) {
 	}
 	npOpen, npSettled := a.npState(c)
 	root.Children(func() {
-		page := ui.Row(c).Fill().AlignItems(ui.Stretch)
+		page := ui.Row(c.Key("page")).Fill().AlignItems(ui.Stretch)
+		sidebarTarget := float32(0)
+		if a.settings.Sidebar {
+			sidebarTarget = 1
+		}
+		var sideOpen float32
+		if c.Preferences().ReduceMotion {
+			sideOpen = page.Jump("sidebar-open", sidebarTarget)
+		} else {
+			sideOpen = page.AnimateTo("sidebar-open", sidebarTarget, sidebarAnim)
+		}
+		targetW := a.targetSidebarWidth()
+		curW := targetW * sideOpen
+		if sideOpen <= 0.005 {
+			curW = 0
+		} else if sideOpen >= 0.995 {
+			curW = targetW
+		}
+		a.sidebarCurW, a.sidebarReady = curW, true
+		if npOpen || !a.settings.Sidebar {
+			a.sidebarResizing = false
+		}
 		page.Children(func() {
 			if npOpen && npSettled {
 				// Covered by Now Playing: not built, which would cost each
@@ -126,17 +178,26 @@ func (a *app) viewBody(c *ui.Context) {
 				// trackList), so it shows again as it was.
 				return
 			}
-			if a.settings.Sidebar {
-				side := ui.Column(c).Width(fullSidebar)
+			if curW > 0 {
+				slot := ui.Box(c.Key("sidebar-slot")).Width(curW).Shrink(0).Clip()
 				if !c.Vibrancy() {
-					side.Background(p.sidebar)
+					slot.Background(p.sidebar)
 				}
-				side.Children(func() { a.sidebar(c) })
+				slot.Children(func() {
+					// Keep the sidebar's inner layout anchored at Left(0) and
+					// full targetW while the slot narrows and fades so rows
+					// never squish and the search box never slides under the logo.
+					side := ui.Column(c.Key("sidebar")).Absolute().Top(0).Bottom(0).Left(0).Width(targetW)
+					if sideOpen < 0.999 {
+						side.Opacity(clamp01((sideOpen - 0.1) / 0.9))
+					}
+					side.Children(func() { a.sidebar(c) })
+				})
 			}
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
 			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, func() float32 {
-				if a.settings.Sidebar {
+				if curW > 0 {
 					return 1
 				}
 				return 0
@@ -149,6 +210,9 @@ func (a *app) viewBody(c *ui.Context) {
 		})
 		if !npOpen || !npSettled {
 			a.playerBar(c)
+		}
+		if !npOpen && a.settings.Sidebar && sideOpen >= 0.995 {
+			a.sidebarResizeHandle(c, curW)
 		}
 		if !npOpen {
 			a.sidebarToggle(c)
@@ -303,6 +367,41 @@ func (a *app) sidebar(c *ui.Context) {
 	})
 }
 
+// sidebarResizeHandle lets the listener drag the sidebar's right border
+// within [minSidebar, maxSidebar], saving the chosen width when released.
+func (a *app) sidebarResizeHandle(c *ui.Context, x float32) {
+	h := ui.Box(c.Key("sidebar-resize")).Absolute().Top(0).Bottom(playerBarHeight + 8).
+		Left(x - 4).Width(8).Cursor(ui.CursorResizeColumn).Label("调整侧栏宽度")
+	dx, _, dragging := h.Dragged()
+	if dragging {
+		if !a.sidebarResizing {
+			a.sidebarResizing = true
+			a.sidebarDragRaw = a.targetSidebarWidth()
+		}
+		if dx != 0 {
+			a.sidebarDragRaw += dx
+			a.settings.SidebarWidth = clampSidebarWidth(a.sidebarDragRaw)
+		}
+	} else if a.sidebarResizing {
+		a.sidebarResizing = false
+		a.settings.save()
+	}
+	line := ui.Transparent
+	switch {
+	case dragging:
+		line = a.pal.accent.Alpha(0.55)
+	case h.Hovered():
+		line = a.pal.text.Alpha(0.18)
+	}
+	tint := h.AnimateColor("line", line, hoverFade)
+	h.Draw(func(p *ui.Painter, r ui.Rect) {
+		if tint.A == 0 {
+			return
+		}
+		p.Fill(ui.Rect{X: r.X + (r.W-2)/2, Y: r.Y, W: 2, H: r.H}, tint, 0)
+	})
+}
+
 func (a *app) navItem(c *ui.Context, icon *ui.SVG, label string, r route) {
 	a.navItemBadge(c, icon, label, r, 0)
 }
@@ -315,7 +414,7 @@ func (a *app) navItemBadge(c *ui.Context, icon *ui.SVG, label string, r route, c
 	// As wide as the sidebar gives it, its sides kept: a row that took only
 	// its words' width would cut the last of them where the display draws
 	// the letters a little wider than it measures them.
-	b := ui.ButtonBase(c.Key(label)).Label(label).Width(fullSidebar - 38).Height(42).PaddingX(12).Gap(11).Radius(radiusRow).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
+	b := ui.ButtonBase(c.Key(label)).Label(label).Width(a.sidebarRowWidth()).Height(42).PaddingX(12).Gap(11).Radius(radiusRow).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false)
 	bg := ui.Transparent
 	switch {
 	case selected:
@@ -765,7 +864,7 @@ func firstPlayable(tracks []netease.Track) int {
 // mineSidebar is 我的歌单: the playlists of the site, made and collected,
 // or the ones made here from videos, the switch between them at its head.
 func (a *app) mineSidebar(c *ui.Context) {
-	ui.Row(c.Key("我的歌单")).Width(fullSidebar - 38).Height(30).PaddingX(12).AlignItems(ui.Center).Margin(12, 0, 14, 0).Children(func() {
+	ui.Row(c.Key("我的歌单")).Width(a.sidebarRowWidth()).Height(30).PaddingX(12).AlignItems(ui.Center).Margin(12, 0, 14, 0).Children(func() {
 		a.mineSourceSwitch(c)
 	})
 	if a.mineSrc == mineBili {
@@ -830,7 +929,7 @@ func (a *app) mineSourceSwitch(c *ui.Context) {
 // that folds it, with a way to make one beside it.
 func (a *app) sideGroup(c *ui.Context, title string, collapsed *bool, plus func()) {
 	p := a.pal
-	ui.Row(c.Key(title)).Width(fullSidebar - 38).AlignItems(ui.Center).Margin(8, 0, 2, 0).Gap(4).Children(func() {
+	ui.Row(c.Key(title)).Width(a.sidebarRowWidth()).AlignItems(ui.Center).Margin(8, 0, 2, 0).Gap(4).Children(func() {
 		b := ui.ButtonBase(c.Key("toggle")).Grow(1).Height(32).PaddingX(12).Gap(6).Radius(radiusRow).
 			AlignItems(ui.Center).Justify(ui.Start).Role(ui.RoleDisclosure).Label(title)
 		if b.Clicked() {

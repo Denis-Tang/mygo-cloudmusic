@@ -31,6 +31,9 @@ type settings struct {
 	// Sidebar shows the sidebar of the pages; without it, the pages fill
 	// the window, and a button of the page top's brings the sidebar back.
 	Sidebar bool `json:"sidebar"`
+	// SidebarWidth is the listener's chosen sidebar width in points; 0 uses
+	// the default (fullSidebar).
+	SidebarWidth float32 `json:"sidebarWidth,omitempty"`
 	// Volume is where the volume was left, from 0 to 1.
 	Volume float64 `json:"volume"`
 	// Normalize evens out the loudness of tracks, by what NetEase

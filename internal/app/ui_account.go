@@ -428,7 +428,7 @@ func (a *app) playlistRows(c *ui.Context, lists []netease.Playlist, mine bool) {
 func (a *app) playlistRow(c *ui.Context, pl *netease.Playlist, mine bool, index, count int) {
 	p := a.pal
 	selected := a.route.page == pagePlaylist && a.route.id == pl.ID && !a.nowPlaying
-	b := ui.ButtonBase(c.Key(pl.ID)).Width(fullSidebar - 38).Height(42).PaddingX(12).Gap(11).Radius(radiusRow).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
+	b := ui.ButtonBase(c.Key(pl.ID)).Width(a.sidebarRowWidth()).Height(42).PaddingX(12).Gap(11).Radius(radiusRow).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(pl.Name)
 	pb := ui.Transparent
 	switch {
 	case selected:
