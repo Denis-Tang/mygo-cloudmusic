@@ -23,10 +23,32 @@ import (
 type artwork struct {
 	bmp      *ui.Bitmap
 	backdrop *ui.Bitmap
-	stage    *ui.Bitmap // the cover out of focus, for the wide playing page
-	tint     ui.Color   // the cover's most vivid color
+	stage    *ui.Bitmap  // the cover out of focus, for the wide playing page
+	tint     ui.Color    // the cover's most vivid color
+	tone     npCoverTone // regional luminance and contrast of the cover
 	failed   bool
 	used     time.Time // when it was last asked for
+}
+
+// regionTone summarizes the perceived luminance (0..1), standard deviation,
+// and min-to-max contrast span of a cover region so overlays can pick ink and
+// optional adaptive backing.
+type regionTone struct {
+	luma     float32
+	spread   float32
+	contrast float32
+}
+
+// npCoverTone holds sampled luminance stats for the regions where Now Playing
+// places controls, titles, and lyrics.
+type npCoverTone struct {
+	valid      bool
+	topLeft    regionTone
+	topRight   regionTone
+	topEdge    regionTone
+	foot       regionTone
+	footCenter regionTone
+	rightMid   regionTone
 }
 
 // artCache loads covers on goroutines and keeps them while they show, and
@@ -106,9 +128,11 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 		<-c.sem
 		var blurred, stage *image.RGBA
 		var tint ui.Color
+		var tone npCoverTone
 		if err == nil {
 			tint = dominantColor(img)
 			if backdrop {
+				tone = measureCoverTone(shrink(img, 32))
 				blurred = blurImage(img)
 				stage = stageBlur(img)
 			}
@@ -120,7 +144,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 				time.AfterFunc(artRetry, func() { c.post(func() {}) })
 				return
 			}
-			a := &artwork{bmp: bmp, tint: tint, used: c.now()}
+			a := &artwork{bmp: bmp, tint: tint, tone: tone, used: c.now()}
 			if blurred != nil {
 				a.backdrop = ui.NewBitmap(blurred)
 			}
@@ -302,6 +326,66 @@ func dominantColor(img image.Image) ui.Color {
 	}
 	w := weight[best]
 	return ui.RGB(uint8(sum[best][0]/w*255), uint8(sum[best][1]/w*255), uint8(sum[best][2]/w*255))
+}
+
+// measureCoverTone samples the regions of a downsampled square cover that
+// back Now Playing's top buttons, centered song info, and right-side lyrics.
+func measureCoverTone(small *image.RGBA) npCoverTone {
+	return npCoverTone{
+		valid:      true,
+		topLeft:    sampleRegionTone(small, 0.01, 0.01, 0.14, 0.12),
+		topRight:   sampleRegionTone(small, 0.68, 0.00, 1.00, 0.22),
+		topEdge:    sampleRegionTone(small, 0.15, 0.00, 0.85, 0.16),
+		foot:       sampleRegionTone(small, 0.40, 0.62, 0.95, 0.94),
+		footCenter: sampleRegionTone(small, 0.20, 0.65, 0.80, 0.94),
+		rightMid:   sampleRegionTone(small, 0.68, 0.15, 0.96, 0.85),
+	}
+}
+
+func sampleRegionTone(img *image.RGBA, x0, y0, x1, y1 float64) regionTone {
+	b := img.Bounds()
+	w, h := float64(b.Dx()), float64(b.Dy())
+	ix0 := max(b.Min.X, b.Min.X+int(math.Floor(x0*w)))
+	iy0 := max(b.Min.Y, b.Min.Y+int(math.Floor(y0*h)))
+	ix1 := min(b.Max.X, b.Min.X+int(math.Ceil(x1*w)))
+	iy1 := min(b.Max.Y, b.Min.Y+int(math.Ceil(y1*h)))
+	if ix1 <= ix0 {
+		ix1 = min(b.Max.X, ix0+1)
+	}
+	if iy1 <= iy0 {
+		iy1 = min(b.Max.Y, iy0+1)
+	}
+	var sum, sumSq float64
+	minL, maxL := 1.0, 0.0
+	var n int
+	for y := iy0; y < iy1; y++ {
+		for x := ix0; x < ix1; x++ {
+			off := img.PixOffset(x, y)
+			r := float64(img.Pix[off]) / 255
+			g := float64(img.Pix[off+1]) / 255
+			bl := float64(img.Pix[off+2]) / 255
+			l := 0.299*r + 0.587*g + 0.114*bl
+			sum += l
+			sumSq += l * l
+			if l < minL {
+				minL = l
+			}
+			if l > maxL {
+				maxL = l
+			}
+			n++
+		}
+	}
+	if n == 0 {
+		return regionTone{}
+	}
+	mean := sum / float64(n)
+	variance := max(0, sumSq/float64(n)-mean*mean)
+	return regionTone{
+		luma:     float32(mean),
+		spread:   float32(math.Sqrt(variance)),
+		contrast: float32(maxL - minL),
+	}
 }
 
 func hsv(r, g, b float64) (h, s, v float64) {

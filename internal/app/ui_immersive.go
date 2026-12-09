@@ -118,11 +118,238 @@ func Fragment(dst vec4, pos vec2) vec4 {
 
 var blendShader = sync.OnceValue(func() *shader.Shader { return shader.MustCompile(blendSource) })
 
+// npLightThreshold is the perceived background luminance (0..1) above which
+// Now Playing switches a region's ink from light to dark instead of laying a
+// heavy black scrim over a bright cover.
+const npLightThreshold = 0.62
+
+// npBusySpread and npBusyContrast detect high-contrast artwork detail (such as
+// text or logos near a corner) where an icon needs an adaptive pill backing.
+const (
+	npBusySpread   = 0.16
+	npBusyContrast = 0.45
+)
+
+var (
+	npDarkInk      = ui.RGB(20, 20, 24)
+	npLightBadgeFg = ui.Hex("#9A6B16")
+	npDarkBadgeFg  = ui.Hex("#F3D99B")
+)
+
+// npRegionSet holds the sampled tones for each UI zone at the current aspect ratio.
+type npRegionSet struct {
+	topLeft  regionTone
+	topRight regionTone
+	foot     regionTone
+	lyrics   regionTone
+}
+
+// npTextColors holds foreground colors for titles, artists, and lyrics in one zone.
+type npTextColors struct {
+	title    ui.Color
+	artist   ui.Color
+	artistHi ui.Color
+	lyric    ui.Color
+	lyricSub ui.Color
+	ink      ui.Color
+}
+
+// npChromeColors holds rest/hover/press colors for top-corner icon buttons.
+type npChromeColors struct {
+	restBg   ui.Color
+	hoverBg  ui.Color
+	pressBg  ui.Color
+	restFg   ui.Color
+	activeFg ui.Color
+}
+
+func npRegions(tone npCoverTone, w, h float32) npRegionSet {
+	if !tone.valid {
+		d := regionTone{luma: 0.12}
+		return npRegionSet{topLeft: d, topRight: d, foot: d, lyrics: d}
+	}
+	if w > h*1.02 {
+		// On landscape windows the top-right sits over the heavily blurred
+		// atmospheric extension (never sharp busy artwork), so keep its window
+		// controls frameless and adapt their ink purely by luminance.
+		return npRegionSet{
+			topLeft:  tone.topLeft,
+			topRight: regionTone{luma: tone.topRight.luma},
+			foot:     tone.foot,
+			lyrics:   tone.rightMid,
+		}
+	}
+	if h > w*1.02 {
+		return npRegionSet{
+			topLeft:  regionTone{luma: tone.topEdge.luma},
+			topRight: regionTone{luma: tone.topEdge.luma},
+			foot:     tone.footCenter,
+			lyrics:   tone.footCenter,
+		}
+	}
+	return npRegionSet{
+		topLeft:  tone.topLeft,
+		topRight: tone.topRight,
+		foot:     tone.footCenter,
+		lyrics:   tone.rightMid,
+	}
+}
+
+func (a *app) npTopRightTone(w, h float32) regionTone {
+	var tone npCoverTone
+	if a.npArt != nil && !a.npArt.failed {
+		tone = a.npArt.tone
+	}
+	return npRegions(tone, w, h).topRight
+}
+
+func npChromeStyle(rt regionTone) npChromeColors {
+	lightBg := rt.luma >= npLightThreshold
+	busy := rt.spread >= npBusySpread || rt.contrast >= npBusyContrast
+	if lightBg {
+		restBg := ui.Transparent
+		hoverBg, pressBg := ui.RGBA(0, 0, 0, 0.08), ui.RGBA(0, 0, 0, 0.15)
+		if busy {
+			restBg = ui.RGBA(255, 255, 255, 0.78)
+			hoverBg = ui.RGBA(255, 255, 255, 0.90)
+			pressBg = ui.RGBA(255, 255, 255, 0.96)
+		}
+		return npChromeColors{
+			restBg:   restBg,
+			hoverBg:  hoverBg,
+			pressBg:  pressBg,
+			restFg:   npDarkInk.Alpha(0.82),
+			activeFg: npDarkInk,
+		}
+	}
+	restBg := ui.Transparent
+	hoverBg, pressBg := white.Alpha(0.14), white.Alpha(0.22)
+	if busy {
+		restBg = ui.RGBA(0, 0, 0, 0.42)
+		hoverBg = ui.RGBA(0, 0, 0, 0.56)
+		pressBg = ui.RGBA(0, 0, 0, 0.66)
+	}
+	return npChromeColors{
+		restBg:   restBg,
+		hoverBg:  hoverBg,
+		pressBg:  pressBg,
+		restFg:   white.Alpha(0.86),
+		activeFg: white,
+	}
+}
+
+var npHover = ui.Animation{Duration: 110 * time.Millisecond}
+
+func styleNPChrome(b ui.Element, st npChromeColors, danger bool) {
+	restBg := b.AnimateColor("rest-bg", st.restBg, ui.Snappy)
+	restFg := b.AnimateColor("rest-fg", st.restFg, ui.Snappy)
+	hoverBg := b.AnimateColor("hover-bg", st.hoverBg, ui.Snappy)
+	pressBg := b.AnimateColor("press-bg", st.pressBg, ui.Snappy)
+	activeFg := b.AnimateColor("active-fg", st.activeFg, ui.Snappy)
+	if danger {
+		hoverBg, pressBg, activeFg = ui.RGBA(225, 58, 72, 0.85), ui.RGBA(205, 42, 56, 0.92), white
+	}
+	var hover, press float32
+	if b.Pressed() {
+		press = 1
+	} else if b.Hovered() {
+		hover = 1
+	}
+	hover = b.AnimateTo("hover", hover, npHover)
+	press = b.AnimateTo("press", press, npHover)
+	b.Background(restBg.Mix(hoverBg, hover).Mix(pressBg, press)).
+		TextColor(restFg.Mix(activeFg, max(hover, press)))
+}
+
+func npTextStyle(tint ui.Color, rt regionTone) npTextColors {
+	h, s, _ := hsv(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
+	if rt.luma >= npLightThreshold {
+		title := hsvColor(h, min(s, 0.42), 0.18)
+		return npTextColors{
+			title:    title,
+			artist:   title.Alpha(0.74),
+			artistHi: title,
+			lyric:    npDarkInk.Alpha(0.92),
+			lyricSub: npDarkInk.Alpha(0.68),
+			ink:      npDarkInk,
+		}
+	}
+	title := hsvColor(h, min(s, 0.30), 0.97)
+	return npTextColors{
+		title:    title,
+		artist:   title.Alpha(0.82),
+		artistHi: title.Mix(white, 0.2),
+		lyric:    white.Alpha(0.96),
+		lyricSub: white.Alpha(0.78),
+		ink:      white,
+	}
+}
+
+func animateTextColors(e ui.Element, key string, p npTextColors) npTextColors {
+	return npTextColors{
+		title:    e.AnimateColor(key+".title", p.title, ui.Snappy),
+		artist:   e.AnimateColor(key+".artist", p.artist, ui.Snappy),
+		artistHi: e.AnimateColor(key+".artistHi", p.artistHi, ui.Snappy),
+		lyric:    e.AnimateColor(key+".lyric", p.lyric, ui.Snappy),
+		lyricSub: e.AnimateColor(key+".lyricSub", p.lyricSub, ui.Snappy),
+		ink:      e.AnimateColor(key+".ink", p.ink, ui.Snappy),
+	}
+}
+
+func npScrimBase(tint ui.Color) ui.Color {
+	h, s, _ := hsv(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
+	return hsvColor(h, min(s*0.65, 0.42), 0.08)
+}
+
+func npSmoothScrimStops(base ui.Color, maxAlpha float32) []ui.GradientStop {
+	const steps = 16
+	stops := make([]ui.GradientStop, 0, steps+1)
+	for i := range steps + 1 {
+		u := float32(i) / steps
+		stops = append(stops, ui.GradientStop{
+			Color: base.Alpha(maxAlpha * u * u * (3 - 2*u)),
+			At:    u,
+		})
+	}
+	return stops
+}
+
 // immersive fills the playing page: the words over the cover, the lyrics
 // and the drawers, and the bar at the foot. It is the same view in every
 // pane; the panes only say what shows over the picture. The cover itself
 // is npHero's, which the page's opening and closing moves.
-func (a *app) immersive(c *ui.Context, tr *netease.Track, accent ui.Color, w, h float32) {
+func (a *app) immersive(c *ui.Context, body ui.Element, tr *netease.Track, tint, accent ui.Color, regions npRegionSet, w, h float32) {
+	footStyle := npTextStyle(tint, regions.foot)
+	footPal := animateTextColors(body, "foot", footStyle)
+	scrimBase := npScrimBase(tint)
+	scrim := body.AnimateColor("scrim-color", scrimBase, ui.Snappy)
+
+	// Soften the darker parts of the cover where the controls sit.
+	var topAlpha, footAlpha float32
+	if l := regions.topLeft.luma; l > 0.30 && l < npLightThreshold {
+		topAlpha = 0.22
+	}
+	if l := regions.topRight.luma; l > 0.30 && l < npLightThreshold {
+		topAlpha = 0.22
+	}
+	if regions.foot.luma < npLightThreshold {
+		footAlpha = clampRange(0.24+regions.foot.luma*0.42, 0.24, 0.50)
+	}
+	if alpha := body.AnimateTo("top-scrim", topAlpha, ui.Snappy); alpha > 0 {
+		ui.Box(c.Key("top-scrim")).Absolute().Top(0).Left(0).Right(0).Height(h * 0.12).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+			p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+				{Color: scrim.Alpha(alpha), At: 0},
+				{Color: scrim.Alpha(0), At: 1},
+			}}, 0)
+		})
+	}
+	if alpha := body.AnimateTo("foot-scrim", footAlpha, ui.Snappy); alpha > 0 {
+		stops := npSmoothScrimStops(scrim, alpha)
+		ui.Box(c.Key("foot-scrim")).Absolute().Left(0).Right(0).Bottom(0).Top(h * 0.52).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+			p.FillGradient(r, ui.LinearGradient{Angle: 180, Stops: stops}, 0)
+		})
+	}
+
 	// The picture's click shows and hides the lyrics, over the band of
 	// picture above the words: under the words and the bar that come
 	// after it, which take the clicks of themselves. Resting, it hides the
@@ -144,7 +371,7 @@ func (a *app) immersive(c *ui.Context, tr *netease.Track, accent ui.Color, w, h 
 	// picture above the bar. Reading the lyrics, that line reads there,
 	// and the single line steps aside.
 	if a.npPane != paneLyrics {
-		a.infoColumn(c, tr, accent, w, h)
+		a.infoColumn(c, tr, footPal, w, h)
 	}
 
 	// The lyrics, reading where there is room; an episode's program or its
@@ -157,14 +384,14 @@ func (a *app) immersive(c *ui.Context, tr *netease.Track, accent ui.Color, w, h 
 		}
 	}
 	if a.npPane == paneLyrics {
-		a.reading(c, tr, w, h)
+		a.reading(c, tr, tint, regions.lyrics, w, h)
 	} else if a.npPane == paneProgram || a.npPane == paneCaptions {
 		a.drawer(c, tr, w, h)
 	}
 
 	// The bar at the foot, hiding once the listener rests, and the panel
 	// its [...] opens over the picture, which is placed against the window.
-	a.immBar(c, tr, accent, w)
+	a.immBar(c, tr, footStyle.title, regions.foot, scrimBase, accent, w)
 	if a.npPane == paneQueue || a.npPane == paneComments {
 		a.npDrawerPanel(c, tr)
 	}
@@ -201,7 +428,7 @@ func (a *app) npInfoBottom(c *ui.Context, h float32) float32 {
 // centered over the picture above the bar across every aspect ratio, matching
 // the official client's layout. When a podcast drawer opens on the right of a
 // wide window, it centers within the remaining space on the left.
-func (a *app) infoColumn(c *ui.Context, tr *netease.Track, accent ui.Color, w, h float32) {
+func (a *app) infoColumn(c *ui.Context, tr *netease.Track, pal npTextColors, w, h float32) {
 	edge := npEdgePad(w)
 	name := clampRange(h*0.040, 24, 38)
 	artist := clampRange(h*0.021, 14, 19)
@@ -223,19 +450,19 @@ func (a *app) infoColumn(c *ui.Context, tr *netease.Track, accent ui.Color, w, h
 	col.Transition(ui.ElementTransition{Animation: &npSink, Position: true})
 	col.Children(func() {
 		if r := a.pl.Radio(); r != "" {
-			a.radioChip(c, r)
+			a.radioChip(c, r, pal.ink)
 		}
 		ui.Text(c, tr.Name).FontSize(name).FontWeight(600).LetterSpacing(-0.3).MaxLines(2).LineHeight(1.22).
-			Width(width).TextAlign(ui.Center).TextColor(white)
-		a.artistLinks(c, tr, white.Alpha(0.76), white).FontSize(artist).SingleLine()
-		a.nowLine(c, tr, line, lineWidth, gap, ui.Center)
+			Width(width).TextAlign(ui.Center).TextColor(pal.title)
+		a.artistLinks(c, tr, pal.artist, pal.artistHi).FontSize(artist).SingleLine()
+		a.nowLine(c, tr, pal, line, lineWidth, gap, ui.Center)
 	})
 }
 
 // nowLine is the line of the lyrics the song sings at, under the song's
 // name, or what an instrumental shows instead. It draws only on the
 // cover's state, where the lyrics are not being read.
-func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width, gap float32, align ui.Align) {
+func (a *app) nowLine(c *ui.Context, tr *netease.Track, pal npTextColors, size, width, gap float32, align ui.Align) {
 	if tr.ProgramID != 0 {
 		return
 	}
@@ -246,7 +473,7 @@ func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width, gap float32
 		if !loaded {
 			return
 		}
-		ui.Text(c, "纯音乐，请欣赏").FontSize(size * 0.75).TextColor(white.Alpha(0.76)).SingleLine().
+		ui.Text(c, "纯音乐，请欣赏").FontSize(size*0.75).TextColor(pal.lyricSub).SingleLine().
 			Margin(gap, 0, 0, 0).TextAlign(align)
 		return
 	}
@@ -263,9 +490,9 @@ func (a *app) nowLine(c *ui.Context, tr *netease.Track, size, width, gap float32
 	}
 	line := lines[cur]
 	ui.Column(c).Gap(3).Width(width).AlignItems(align).Margin(gap, 0, 0, 0).Children(func() {
-		ui.Text(c, line.Text).Font(lyricLineFont()).FontSize(size).FontWeight(500).TextColor(white.Alpha(0.95)).MaxLines(2).LineHeight(1.35).TextAlign(align)
+		ui.Text(c, line.Text).Font(lyricLineFont()).FontSize(size).FontWeight(500).TextColor(pal.lyric).MaxLines(2).LineHeight(1.35).TextAlign(align)
 		if line.Translation != "" && a.settings.CoverTranslation {
-			ui.Text(c, line.Translation).Font(lyricLineFont()).FontSize(size * 0.64).FontWeight(400).TextColor(white.Alpha(0.76)).MaxLines(1).TextAlign(align)
+			ui.Text(c, line.Translation).Font(lyricLineFont()).FontSize(size * 0.64).FontWeight(400).TextColor(pal.lyricSub).MaxLines(1).TextAlign(align)
 		}
 	})
 	// Again as the next line begins, and a little on, that the redraw of
@@ -289,11 +516,13 @@ func coverOverlayLabel(lyricsShown bool) string {
 // reading shows the song's lyrics where there is room: over the blurred right
 // half beside the full square cover on wide windows, or in a centered soft
 // panel on square, portrait, and compact windows.
-func (a *app) reading(c *ui.Context, tr *netease.Track, w, h float32) {
+func (a *app) reading(c *ui.Context, tr *netease.Track, tint ui.Color, lyricsTone regionTone, w, h float32) {
 	edge := npEdgePad(w)
 	wide := npWideLyrics(w, h)
 	panel := ui.Column(c.Key("reading"))
+	var pal npTextColors
 	if wide {
+		pal = npTextStyle(tint, lyricsTone)
 		// Place the lyrics column over the blurred area to the right of the
 		// sharp cover's core (0..0.72*h) so the album art stays unobstructed.
 		minLeft := max(h*0.76, w*0.50)
@@ -302,6 +531,8 @@ func (a *app) reading(c *ui.Context, tr *netease.Track, w, h float32) {
 		right := max(edge, (w-minLeft-colW)/2)
 		panel.Absolute().Top(topBar(c) + 8).Bottom(playerBarHeight + 24).Right(right).Width(colW)
 	} else {
+		// Compact panel has its own dark translucent backing, so text stays light.
+		pal = npTextStyle(tint, regionTone{luma: 0.1})
 		panelW := min(w-2*edge, 640)
 		side := max(edge, (w-panelW)/2)
 		panel.Absolute().Top(topBar(c) + 10).Bottom(playerBarHeight + 20).Left(side).Right(side)
@@ -309,13 +540,14 @@ func (a *app) reading(c *ui.Context, tr *netease.Track, w, h float32) {
 			Shadow(0, 24, 60, -20, ui.RGBA(0, 0, 0, 0.5)).Padding(16, 20)
 	}
 	panel.AlignItems(ui.Stretch)
+	pal = animateTextColors(panel, "lyrics", pal)
 	panel.Children(func() {
 		ui.Column(c.Key("reading-head")).Padding(0, 12, 10, 12).Gap(4).AlignItems(ui.Start).Children(func() {
 			ui.Text(c, tr.Name).FontSize(clampRange(h*0.030, 20, 28)).FontWeight(600).LetterSpacing(-0.3).
-				SingleLine().TextColor(white)
-			a.artistLinks(c, tr, white.Alpha(0.72), white).FontSize(clampRange(h*0.018, 13, 16)).SingleLine()
+				SingleLine().TextColor(pal.title)
+			a.artistLinks(c, tr, pal.artist, pal.artistHi).FontSize(clampRange(h*0.018, 13, 16)).SingleLine()
 		})
-		a.lyricsPane(c, tr, w, h)
+		a.lyricsPane(c, tr, pal, w, h)
 	})
 }
 
@@ -366,7 +598,7 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 // their left, the entries of the page, the quality, its volume and the
 // rest at their right. It shows while the listener is at it, and softens
 // away once they rest.
-func (a *app) immBar(c *ui.Context, tr *netease.Track, accent ui.Color, w float32) {
+func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regionTone, scrimBase, accent ui.Color, w float32) {
 	pl := a.pl
 	awake := a.npAwake(c)
 	if awake {
@@ -375,42 +607,55 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, accent ui.Color, w float3
 		c.After(npIdle - c.Now().Sub(a.npActiveAt) + 10*time.Millisecond)
 	}
 	edge := npEdgePad(w)
-	reveal(c, ui.Column(c.Key("fc-bar")).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Background(ui.RGBA(0, 0, 0, 0.22)), awake).Children(func() {
+	barBg, border, badge := scrimBase.Alpha(0.48), ui.Transparent, npDarkBadgeFg
+	fg, fgSoft, dim, scrubTrack, scrubFill := white, white.Alpha(0.84), white.Alpha(0.64), accent.Alpha(0.22), accent
+	if tone.luma >= npLightThreshold {
+		barBg, border, badge = ui.RGBA(255, 255, 255, 0.72), ui.RGBA(0, 0, 0, 0.08), npLightBadgeFg
+		fg, fgSoft, dim = npDarkInk, npDarkInk.Alpha(0.80), npDarkInk.Alpha(0.52)
+		scrubTrack, scrubFill = npDarkInk.Alpha(0.14), title
+	}
+	bar := reveal(c, ui.Column(c.Key("fc-bar")).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight), awake)
+	bar.Background(bar.AnimateColor("bg", barBg, ui.Snappy)).
+		BorderWidth(1, 0, 0, 0).BorderColor(bar.AnimateColor("border", border, ui.Snappy))
+	fg = bar.AnimateColor("fg", fg, ui.Snappy)
+	fgSoft = bar.AnimateColor("soft", fgSoft, ui.Snappy)
+	dim = bar.AnimateColor("dim", dim, ui.Snappy)
+	badge = bar.AnimateColor("badge", badge, ui.Snappy)
+	scrubTrack = bar.AnimateColor("scrub-track", scrubTrack, ui.Snappy)
+	scrubFill = bar.AnimateColor("cover-accent", scrubFill, ui.Snappy)
+	bar.Children(func() {
 		ui.Row(c).Height(playerBarHeight).Padding(8, edge, 0, edge).AlignItems(ui.Center).Gap(14).Children(func() {
 			// What plays is named once, over the picture above: here are
 			// only what acts on it, at the left, and the page's entries at
 			// the right.
 			ui.Row(c).Grow(1).Basis(0).MinWidth(120).Gap(8).AlignItems(ui.Center).Children(func() {
-				if iconButton(c.Key("np-info-toggle"), iconDown, 18, white.Alpha(0.82), "收起正在播放").Clicked() {
+				if iconButton(c.Key("np-info-toggle"), iconDown, 18, fgSoft, "收起正在播放").Clicked() {
 					a.nowPlaying = false
 				}
-				a.likeButton(c.Key("like"), tr, 20, white.Alpha(0.82))
-				if tr.ProgramID == 0 {
-					a.collectButton(c, tr, white.Alpha(0.82))
-				}
-				qualityBadge(c, pl.Stream())
+				a.likeButton(c.Key("like"), tr, 20, fgSoft)
+				qualityBadge(c, pl.Stream(), badge)
 			})
 			// The playing and the going, in the middle, where they stay
 			// whatever the words beside them do.
-			a.transport(c, white, white.Alpha(0.64), white, 24)
-			// The playing page's entries at the right, as their icons
-			// alone: the volume, and the drawer, whose one button opens the
-			// queue and the comments towards the middle of the page, a
-			// click on it again closing them.
+			a.transport(c, fg, dim, fg, 24)
+			// The playing page's entries at the right, aligned with the main
+			// player bar's right cluster: collect (+), drawer (...), volume.
 			ui.Row(c).Grow(1).Basis(0).MinWidth(120).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(func() {
 				// An episode has its description and its captions for a
 				// song's drawer.
 				if tr.ProgramID != 0 {
-					a.paneButton(c, paneProgram, iconInfo, "简介", true)
+					a.paneButton(c, paneProgram, iconInfo, "简介", true, fg, fgSoft)
 					if a.captionsShown() {
-						a.paneButton(c, paneCaptions, iconCaptions, "字幕", true)
+						a.paneButton(c, paneCaptions, iconCaptions, "字幕", true, fg, fgSoft)
 					}
+				} else {
+					a.collectButton(c, tr, fgSoft)
 				}
-				a.drawerButton(c)
-				a.volumeButton(c.Key("volume"), white.Alpha(0.82))
+				a.drawerButton(c, fg, fgSoft)
+				a.volumeButton(c.Key("volume"), fgSoft)
 			})
 		})
-		a.scrubber(c.Key("fc-scrub"), &a.coverScrub, accent.Alpha(0.20), accent, 16).
+		a.scrubber(c.Key("fc-scrub"), &a.coverScrub, scrubTrack, scrubFill, 16).
 			Absolute().Left(0).Right(0).Top(-8)
 
 	})

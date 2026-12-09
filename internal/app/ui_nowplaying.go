@@ -117,17 +117,19 @@ func (a *app) nowPlayingView(c *ui.Context, open, settled bool) {
 	}
 	a.npArt = shown
 	tint := ui.RGB(120, 120, 130)
+	var coverTone npCoverTone
 	if shown != nil && !shown.failed {
 		tint = shown.tint
+		coverTone = shown.tone
 	}
 	hue, saturation, _ := hsv(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
 	accent := hsvColor(hue, min(saturation, 0.28), 0.96)
+	regions := npRegions(coverTone, w, h)
 
 	root := ui.Box(c.Key("now-playing")).Absolute().Top(0).Left(0).Right(0).Bottom(0).TextColor(white)
 	if !open {
 		root.PassThrough()
 	}
-	accent = root.AnimateColor("cover-accent", accent, ui.Snappy)
 	// Resting, the page hides the pointer with its controls, as a video
 	// does: the pointer is the only thing left of the listener over the
 	// picture.
@@ -151,7 +153,7 @@ func (a *app) nowPlayingView(c *ui.Context, open, settled bool) {
 			// goes, and moved a little as they come and go.
 			body := ui.Box(c.Key("np-content")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 			body.Transition(ui.ElementTransition{Animation: &npContent, Enter: &ui.Motion{Y: 10}, Exit: &ui.Motion{Y: 8}})
-			body.Children(func() { a.nowPlayingBody(c, tr, accent, w, h) })
+			body.Children(func() { a.nowPlayingBody(c, body, tr, tint, accent, regions, w, h) })
 		}
 	})
 }
@@ -210,7 +212,7 @@ func (a *app) npCoverOrigin(c *ui.Context) (float32, float32) {
 	return 28, top
 }
 
-func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, accent ui.Color, w, h float32) {
+func (a *app) nowPlayingBody(c *ui.Context, body ui.Element, tr *netease.Track, tint, accent ui.Color, regions npRegionSet, w, h float32) {
 	a.commentsFor(tr)
 	// An episode has what it is about and its captions in place of
 	// lyrics; a song's lyrics hide until the picture or the bar asks.
@@ -240,7 +242,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, accent ui.Color, 
 	// The page itself: the cover, the words, the readers and drawers, and
 	// the bar. There is no other playing page's layout.
 	awake := a.npAwake(c)
-	a.immersive(c, tr, accent, w, h)
+	a.immersive(c, body, tr, tint, accent, regions, w, h)
 	// The top strip drags the window: over the picture, the way back to
 	// the pages, at its left, and named, where the pointer finds it. It is
 	// placed, and comes after the picture that it shows over. The pill goes
@@ -251,7 +253,7 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, accent ui.Color, 
 		top.Cursor(ui.CursorNone)
 	}
 	top.Children(func() {
-		b := reveal(c, leaveButton(c, "返回", npEdgePad(w)), awake)
+		b := reveal(c, leaveButton(c, "返回", npEdgePad(w), regions.topLeft), awake)
 		if !awake {
 			b.Cursor(ui.CursorNone)
 		}
@@ -261,20 +263,12 @@ func (a *app) nowPlayingBody(c *ui.Context, tr *netease.Track, accent ui.Color, 
 	})
 }
 
-// leaveButton is the clean icon button at the top left of the playing page,
-// matching the frameless white top-right window controls.
-func leaveButton(c *ui.Context, label string, edge float32) ui.Element {
+// leaveButton is the icon button at the top left of the playing page,
+// adapting its ink (and a light backing over busy corners) to the cover.
+func leaveButton(c *ui.Context, label string, edge float32, tone regionTone) ui.Element {
 	b := ui.ButtonBase(c.Key("leave")).Size(36, 36).Radius(radiusRow).FocusRing(false).
 		Center().Label(label).Margin(0, 0, 0, edge)
-	bg, fg := ui.Transparent, white.Alpha(0.78)
-	switch {
-	case b.Pressed():
-		bg, fg = white.Alpha(0.18), white
-	case b.Hovered():
-		bg, fg = white.Alpha(0.12), white
-	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond})).
-		TextColor(b.AnimateColor("fg", fg, ui.Animation{Duration: 110 * time.Millisecond}))
+	styleNPChrome(b, npChromeStyle(tone), false)
 	b.Children(func() {
 		ui.Icon(c, iconDown).Size(20, 20)
 	})
@@ -287,14 +281,14 @@ func leaveButton(c *ui.Context, label string, edge float32) ui.Element {
 // episode's buttons show when ok is set for: captions only once the model
 // is there, and its comments by its tab. The bar names one, over the
 // picture, as its icon alone, its name kept for the reader.
-func (a *app) paneButton(c *ui.Context, pane int, icon *ui.SVG, label string, ok bool) {
+func (a *app) paneButton(c *ui.Context, pane int, icon *ui.SVG, label string, ok bool, ink, soft ui.Color) {
 	if !ok {
 		return
 	}
 	at := a.npPane == pane
 	// The button's name names where it goes: the panes' names are other
 	// elements' too, as the song's menu's items are.
-	b := barButton(c, label, at, label+"面板")
+	b := barButton(c, label, at, label+"面板", ink, soft)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(18, 18)
 	})
@@ -307,15 +301,16 @@ func (a *app) paneButton(c *ui.Context, pane int, icon *ui.SVG, label string, ok
 // tall as the others there, and a soft disc under the pointer, lit while it
 // stands for the pane showing. The bar's entries are all of it, that they
 // sit on one line and keep one height.
-func barButton(c *ui.Context, key any, lit bool, label string) ui.Element {
-	b := ui.ButtonBase(c).Key(key).Size(36, 32).Center().Radius(radiusPill).FocusRing(false).Label(label)
-	bg, fg := white.Alpha(0), white.Alpha(0.82)
+func barButton(c *ui.Context, key any, lit bool, label string, ink, soft ui.Color) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Size(36, 32).Center().Radius(radiusPill).FocusRing(false).Label(label)
+	var fill, active float32
 	if lit {
-		bg, fg = white.Alpha(0.14), white
+		fill, active = 0.14, 1
 	} else if b.Hovered() {
-		bg, fg = white.Alpha(0.08), white
+		fill, active = 0.08, 1
 	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).TextColor(fg)
+	b.Background(ink.Alpha(b.AnimateTo("bg", fill, npHover))).
+		TextColor(soft.Mix(ink, b.AnimateTo("fg", active, npHover)))
 	return b
 }
 
@@ -323,11 +318,11 @@ func barButton(c *ui.Context, key any, lit bool, label string) ui.Element {
 // page: the queue and the comments, at once, in a panel over the middle of
 // the page, which a click on it again closes. The panel is built with the
 // rest of the page, that its box is placed against the window.
-func (a *app) drawerButton(c *ui.Context) {
+func (a *app) drawerButton(c *ui.Context, ink, soft ui.Color) {
 	open := a.npPane == paneQueue || a.npPane == paneComments
 	// Its name stays what it opens, that a click on it closes it again as
 	// the same entry: whether the panel is open is its own state.
-	b := barButton(c, "more", open, "更多")
+	b := barButton(c, "more", open, "更多", ink, soft)
 	b.Expanded(open)
 	b.Children(func() {
 		ui.Icon(c, iconMore).Size(18, 18)
@@ -383,22 +378,23 @@ func (a *app) choosePane(i int) {
 
 // radioChip says which radio plays, over the title: a click on it, or on
 // its cross, leaves the radio, playing on the song.
-func (a *app) radioChip(c *ui.Context, name string) {
+func (a *app) radioChip(c *ui.Context, name string, ink ui.Color) {
 	icon, exit := iconRadio, "退出私人 FM"
 	if name == heartRadio {
 		icon, exit = iconHeartFill, "退出心动模式"
 	}
 	chip := ui.ButtonBase(c.Key("radio-chip")).Gap(5).Padding(3, 6, 3, 8).Margin(0, 0, 4, 0).Radius(radiusPill).
 		AlignItems(ui.Center).AlignSelf(ui.Start).FocusRing(false).Label(exit).Tooltip(exit)
-	bg, fg, cross := ui.Transparent, white.Alpha(0.82), float32(0.5)
+	var hover float32
 	if chip.Hovered() {
-		bg, fg, cross = white.Alpha(0.12), white, 1
+		hover = 1
 	}
-	chip.Background(chip.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond})).TextColor(fg)
+	active := chip.AnimateTo("hover", hover, npHover)
+	chip.Background(ink.Alpha(0.12 * active)).TextColor(ink.Alpha(0.82 + 0.18*active))
 	chip.Children(func() {
 		ui.Icon(c, icon).Size(12, 12)
 		ui.Text(c, radioLabel(name)).FontSize(14).FontWeight(700).LetterSpacing(0.3)
-		ui.Icon(c, iconX).Size(11, 11).Opacity(cross)
+		ui.Icon(c, iconX).Size(11, 11).Opacity(0.5 + 0.5*active)
 	})
 	if chip.Clicked() {
 		a.exitRadio()
@@ -406,7 +402,7 @@ func (a *app) radioChip(c *ui.Context, name string) {
 }
 
 // qualityBadge marks a lossless stream, as it plays.
-func qualityBadge(c *ui.Context, st *netease.Stream) {
+func qualityBadge(c *ui.Context, st *netease.Stream, gold ui.Color) {
 	if st == nil || !netease.Lossless(st.Level) {
 		return
 	}
@@ -417,7 +413,6 @@ func qualityBadge(c *ui.Context, st *netease.Stream) {
 	case "jymaster":
 		label = "母带"
 	}
-	gold := ui.Hex("#F3D99B")
 	ui.Text(c, label).FontSize(12).FontWeight(600).LetterSpacing(0.6).TextColor(gold).
 		Padding(1, 6).Radius(radiusTile-2).Border(1, gold.Alpha(0.55))
 }
@@ -425,7 +420,7 @@ func qualityBadge(c *ui.Context, st *netease.Stream) {
 // stageBar is gone with the stage: Now Playing's controls live under the
 // cover, in every pane.
 
-func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, w, h float32) {
+func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, h float32) {
 	pl := a.pl
 	lines, loaded := pl.Lyrics()
 	if len(lines) == 0 {
@@ -440,7 +435,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, w, h float32) {
 				lyricsSkeleton(c, npShimmer(c))
 				return
 			}
-			ui.Text(c, "纯音乐，请欣赏").FontSize(20).FontWeight(700).TextColor(white.Alpha(0.64))
+			ui.Text(c, "纯音乐，请欣赏").FontSize(20).FontWeight(700).TextColor(pal.ink.Alpha(0.64))
 		})
 		a.quietCard(c, dim, h*0.18)
 		return
@@ -466,7 +461,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, w, h float32) {
 		scroll.Invisible()
 	}
 	defer a.quietCard(c, dim, h*0.18)
-	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: lyricSize, weight: 700, lineHeight: 1.28, quiet: quiet}, nil)
+	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: lyricSize, weight: 700, lineHeight: 1.28, quiet: quiet, ink: pal.ink}, nil)
 }
 
 // linesStyle is how timedLines sets its lines: the size, weight and
@@ -476,6 +471,7 @@ type linesStyle struct {
 	weight     int
 	lineHeight float32
 	quiet      bool
+	ink        ui.Color
 }
 
 // timedLines fills scroll with lines that follow the track playing at
@@ -485,6 +481,10 @@ type linesStyle struct {
 // lit has still to go (lyricGlide). foot, if set, follows the lines.
 func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, pos time.Duration, cur int, lag float32, st linesStyle, foot func()) {
 	pl := a.pl
+	ink := st.ink
+	if ink == (ui.Color{}) {
+		ink = white
+	}
 	var active ui.Element
 	scroll.Children(func() {
 		ui.Column(c).Gap(6).Translate(0, -lag).Children(func() {
@@ -502,7 +502,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 					alpha *= quietFaded
 				}
 				if line.Hovered() {
-					line.Background(white.Alpha(0.06))
+					line.Background(ink.Alpha(0.06))
 				}
 				scale := float32(0.94)
 				if on {
@@ -520,7 +520,7 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 							ui.RichText(c.Key("words")).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).Children(func() {
 								for wi, wd := range l.Words {
 									lit := clamp01(float32((pos - wd.Start).Seconds() / max(0.05, (wd.End-wd.Start).Seconds())))
-									ui.Text(c.Key(wi), wd.Text).TextColor(white.Alpha(0.38 + 0.62*lit))
+									ui.Text(c.Key(wi), wd.Text).TextColor(ink.Alpha(0.38 + 0.62*lit))
 								}
 							})
 							if pl.Playing() {
@@ -528,10 +528,10 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 								c.After(40 * time.Millisecond)
 							}
 						} else {
-							ui.Text(c, l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(white)
+							ui.Text(c, l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(ink)
 						}
 						if l.Translation != "" {
-							ui.Text(c, l.Translation).FontSize(17).TextColor(white.Alpha(0.82))
+							ui.Text(c, l.Translation).FontSize(17).TextColor(ink.Alpha(0.82))
 						}
 					})
 				})

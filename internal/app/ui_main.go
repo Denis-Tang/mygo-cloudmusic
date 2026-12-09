@@ -356,33 +356,34 @@ func (a *app) windowControls(c *ui.Context) {
 	}
 	maximized := a.win != nil && a.win.IsMaximized()
 	if a.npOpen {
-		w, _ := c.Size()
+		w, h := c.Size()
 		awake := a.npAwake(c)
+		chrome := npChromeStyle(a.npTopRightTone(w, h))
 		row := reveal(c, ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(topBar(c)).
 			AlignItems(ui.Center).Gap(4).Padding(0, npEdgePad(w), 0, 0), awake)
 		if !awake {
 			row.Cursor(ui.CursorNone)
 		}
 		row.Children(func() {
-			a.npWindowControl(c, "minimize", iconMin, "最小化", false, func() {
+			a.npWindowControl(c, "minimize", iconMin, "最小化", false, chrome, func() {
 				if a.win != nil {
 					a.win.Minimize()
 				}
 			})
 			if maximized {
-				a.npWindowControl(c, "restore", iconRestore, "还原", false, func() {
+				a.npWindowControl(c, "restore", iconRestore, "还原", false, chrome, func() {
 					if a.win != nil {
 						a.win.Restore()
 					}
 				})
 			} else {
-				a.npWindowControl(c, "maximize", iconMax, "最大化", false, func() {
+				a.npWindowControl(c, "maximize", iconMax, "最大化", false, chrome, func() {
 					if a.win != nil {
 						a.win.Maximize()
 					}
 				})
 			}
-			a.npWindowControl(c, "close", iconX, "关闭", true, func() {
+			a.npWindowControl(c, "close", iconX, "关闭", true, chrome, func() {
 				if a.win != nil {
 					a.win.Close()
 				}
@@ -417,31 +418,13 @@ func (a *app) windowControls(c *ui.Context) {
 	})
 }
 
-// npWindowControl is one of the three frameless white window buttons over
-// Now Playing: crisp white icon at rest, subtle hover fill (or soft red for
-// close) and brighter glyph under the pointer.
-func (a *app) npWindowControl(c *ui.Context, key string, icon *ui.SVG, label string, danger bool, action func()) {
+// npWindowControl is one of the three adaptive window buttons over Now
+// Playing: light ink over dark backdrops, dark ink over bright/white covers,
+// with subtle hover/press feedback (and red fill for close).
+func (a *app) npWindowControl(c *ui.Context, key string, icon *ui.SVG, label string, danger bool, st npChromeColors, action func()) {
 	b := ui.ButtonBase(c.Key(key)).Size(36, 36).Radius(radiusRow).
 		AlignItems(ui.Center).Justify(ui.Center).FocusRing(false).Label(label)
-	bg, fg := ui.Transparent, white.Alpha(0.78)
-	switch {
-	case b.Pressed():
-		fg = white
-		if danger {
-			bg = ui.RGBA(205, 42, 56, 0.88)
-		} else {
-			bg = white.Alpha(0.20)
-		}
-	case b.Hovered():
-		fg = white
-		if danger {
-			bg = ui.RGBA(225, 58, 72, 0.78)
-		} else {
-			bg = white.Alpha(0.14)
-		}
-	}
-	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 110 * time.Millisecond})).
-		TextColor(b.AnimateColor("tint", fg, ui.Animation{Duration: 110 * time.Millisecond}))
+	styleNPChrome(b, st, danger)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15)
 	})

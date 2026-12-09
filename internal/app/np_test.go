@@ -656,3 +656,125 @@ func TestPlayerBarCoverWaitsForThePageToReturn(t *testing.T) {
 		t.Fatal("the bar's cover did not come back once the page had gone")
 	}
 }
+
+// Bright and dark regions choose readable ink, and only sharp busy corners get a backing.
+func TestNowPlayingAdaptiveInk(t *testing.T) {
+	bright := regionTone{luma: 1}
+	dark := regionTone{}
+	busy := regionTone{luma: 0.75, spread: 0.18, contrast: 0.9}
+	regions := npRegions(npCoverTone{valid: true, topLeft: busy, topRight: busy, foot: bright, rightMid: dark}, 1280, 720)
+	if npTextStyle(white, regions.foot).ink != npDarkInk || npChromeStyle(bright).restFg != npDarkInk.Alpha(0.82) {
+		t.Error("bright regions should use dark ink")
+	}
+	if npTextStyle(white, regions.lyrics).ink != white || npChromeStyle(dark).restFg != white.Alpha(0.86) {
+		t.Error("dark regions should use light ink")
+	}
+	if npChromeStyle(regions.topLeft).restBg.A == 0 {
+		t.Error("the busy top-left corner needs a backing")
+	}
+	if npChromeStyle(regions.topRight).restBg.A != 0 {
+		t.Error("the blurred top-right corner should have no backing")
+	}
+}
+
+// Collect sits to the right of Next in Now Playing and opens the playlist picker.
+func TestNowPlayingCollectOnTheRight(t *testing.T) {
+	a := playingTestApp()
+	tt := nowPlayingFrame(t, a)
+	next, hasNext := tt.Find("下一首")
+	collect, hasCollect := tt.Find("收藏到歌单")
+	if !hasNext || !hasCollect || collect.X < next.X+next.W {
+		t.Fatalf("collect %v (found %v) should be to the right of next %v (found %v)", collect, hasCollect, next, hasNext)
+	}
+	if err := tt.Click("收藏到歌单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.collecting.open {
+		t.Fatal("the playlist picker did not open")
+	}
+}
+
+// Save Now Playing ink samples for visual review.
+func TestNowPlayingInkFrames(t *testing.T) {
+	dir := os.Getenv("NM_FRAMES")
+	if dir == "" {
+		t.Skip("set NM_FRAMES to save ink samples")
+	}
+	makeSolid := func(c color.RGBA) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+		for y := range 64 {
+			for x := range 64 {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		return img
+	}
+	setup := func(pic string, img *image.RGBA, pane int) *ui.Tester {
+		a := newTestApp()
+		a.settings = defaultSettings()
+		tint, tone := dominantColor(img), measureCoverTone(shrink(img, 32))
+		bmp := ui.NewBitmap(img)
+		stage := ui.NewBitmap(stageBlur(img))
+		a.art.art[netease.Sized(pic, 600)+"#backdrop"] = &artwork{bmp: bmp, stage: stage, tint: tint, tone: tone}
+		a.art.art[netease.Sized(pic, 1280)] = &artwork{bmp: bmp, tint: tint}
+		for range cap(a.art.sem) {
+			a.art.sem <- struct{}{}
+		}
+		a.pl.Cue([]netease.Track{{
+			ID:       9,
+			Name:     "New York",
+			Artists:  []netease.Artist{{Name: "Jake Isaac"}},
+			Album:    netease.Album{PicURL: pic},
+			Duration: 200000,
+		}})
+		a.pl.SetLyrics([]lyrics.Line{
+			{At: 0, Text: "I left my heart in NY"},
+			{At: 5 * time.Second, Text: "How she loved me so"},
+		})
+		a.nowPlaying = true
+		a.npPane = pane
+		tt := nowPlayingFrameAt(t, a, 1280, 720)
+		tt.Move(640, 360)
+		tt.Advance(200 * time.Millisecond)
+		tt.Frame()
+		return tt
+	}
+
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	save := func(name string, tester *ui.Tester) {
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tester.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("np-bright.png", setup("white-cover", makeSolid(color.RGBA{252, 252, 252, 255}), paneCover))
+
+	ttLyrics := setup("white-cover", makeSolid(color.RGBA{252, 252, 252, 255}), paneLyrics)
+	save("np-bright-lyrics.png", ttLyrics)
+
+	ttDark := setup("dark-cover", makeSolid(color.RGBA{118, 56, 42, 255}), paneCover)
+	save("np-dark.png", ttDark)
+
+	// High-contrast top-left corner (white strip + dark red artwork) to check
+	// adaptive backing on the back button.
+	busy := makeSolid(color.RGBA{132, 62, 46, 255})
+	for y := range 64 {
+		for x := range 10 {
+			busy.SetRGBA(x, y, color.RGBA{248, 248, 248, 255})
+		}
+	}
+	for y := 2; y < 10; y++ {
+		for x := 2; x < 12; x++ {
+			busy.SetRGBA(x, y, color.RGBA{18, 42, 34, 255})
+		}
+	}
+	ttBusy := setup("busy-cover", busy, paneCover)
+	save("np-busy-corner.png", ttBusy)
+}
