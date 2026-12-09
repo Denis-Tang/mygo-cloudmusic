@@ -545,7 +545,7 @@ func (a *app) pageTop(c *ui.Context) {
 	if len(a.history) > 0 || len(a.forward) > 0 {
 		left := a.pagePadX(c) - 17 // center the 34-point back button on the content edge
 		if !a.settings.Sidebar {
-			left = sidebarPad + 30 + 7 // the same gap after the logo as the search field
+			left = sidebarLogoLeft + sidebarLogoWidth + sidebarLogoGap // the same gap after the logo as the search field
 		}
 		ui.Row(c).Absolute().Top(sidebarPad).Left(left).Height(topBarHeight).AlignItems(ui.Center).Gap(2).Children(func() {
 			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, "返回").Disabled(len(a.history) == 0)
@@ -766,8 +766,8 @@ func firstPlayable(tracks []netease.Track) int {
 // mineSidebar is 我的歌单: the playlists of the site, made and collected,
 // or the ones made here from videos, the switch between them at its head.
 func (a *app) mineSidebar(c *ui.Context) {
-	ui.Row(c.Key("我的歌单")).Width(fullSidebar - 38).Height(28).PaddingX(12).AlignItems(ui.Center).Margin(18, 0, 8, 0).Children(func() {
-		segmentedStyled(c.Key("mine-src"), &a.mineSrc, 28, sideFont(10.5), []string{"网易云", "哔哩哔哩"}, []string{"看网易云歌单", "看哔哩哔哩歌单"})
+	ui.Row(c.Key("我的歌单")).Width(fullSidebar - 38).Height(30).PaddingX(12).AlignItems(ui.Center).Margin(12, 0, 14, 0).Children(func() {
+		a.mineSourceSwitch(c)
 	})
 	if a.mineSrc == mineBili {
 		kept := a.biliKept()
@@ -785,6 +785,46 @@ func (a *app) mineSidebar(c *ui.Context) {
 	if !a.savedCollapsed {
 		a.playlistRows(c, a.saved, false)
 	}
+}
+
+// mineSourceSwitch is the full-width text switch between NetEase and Bilibili
+// playlists: two equal centered labels parted by a hairline, with only a
+// sliding accent underline marking the active side.
+func (a *app) mineSourceSwitch(c *ui.Context) {
+	p := a.pal
+	labels := []string{"网易云音乐", "哔哩哔哩"}
+	a11y := []string{"看网易云歌单", "看哔哩哔哩歌单"}
+	fontSize := sideFont(11.5)
+	barW := make([]float32, len(labels))
+	for i, l := range labels {
+		w, _ := c.MeasureText(0, ui.Span{Text: l, Size: fontSize})
+		barW[i] = max(24, float32(math.Round(float64(w*0.56))))
+	}
+	sep := ui.RGBA(0, 0, 0, 0.14)
+	if p.dark {
+		sep = ui.RGBA(255, 255, 255, 0.16)
+	}
+	parts := ui.SegmentedBase(c.Key("mine-src"), &a.mineSrc, len(labels))
+	at := parts.Track.AnimateTo("at", float32(a.mineSrc), ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.08}})
+	parts.Track.Grow(1).Height(30).Draw(func(pt *ui.Painter, r ui.Rect) {
+		pt.Fill(ui.Rect{X: r.X + r.W/2 - 0.5, Y: r.Y + (r.H-12)/2, W: 1, H: 12}, sep, 0.5)
+		half := r.W / float32(len(labels))
+		cx := r.X + half*(0.5+at)
+		w := barW[0] + (barW[1]-barW[0])*at
+		pt.Fill(ui.Rect{X: cx - w/2, Y: r.Y + r.H - 2, W: w, H: 2}, p.accent, 1)
+	}).Children(func() {
+		for i, l := range labels {
+			seg := parts.Segment(i).Grow(1).Height(30).Center().Radius(radiusTile).Label(a11y[i])
+			color := p.muted
+			if seg.Hovered() {
+				color = p.text
+			}
+			seg.Children(func() {
+				txt := ui.Text(c, l).FontSize(fontSize).SingleLine()
+				txt.TextColor(txt.AnimateColor("ink", color, hoverFade))
+			})
+		}
+	})
 }
 
 // sideGroup is a heading of the sidebar's playlists: its name, how many it

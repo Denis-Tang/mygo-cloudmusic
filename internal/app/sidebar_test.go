@@ -1,6 +1,9 @@
 package app
 
 import (
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -178,4 +181,121 @@ func TestSidebarLeftEdgeAligned(t *testing.T) {
 			t.Errorf("%q starts at x=%g, the nav's rows at %g", label, r.X, left)
 		}
 	}
+}
+
+// The sidebar logo toggle centers on the nav icons' axis, the search field
+// starts on the nav labels' edge, and the playlist source switch spans the
+// inner content width symmetrically.
+func TestSidebarTopAlignmentAndSourceSwitch(t *testing.T) {
+	a := editTestApp()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	toggle, ok := tt.Find("收起侧栏")
+	if !ok {
+		t.Fatal("no sidebar toggle")
+	}
+	nav, ok := tt.Find("为你推荐")
+	if !ok {
+		t.Fatal("no nav row")
+	}
+	wantCenter := nav.X + 12 + 21.0/2
+	if got := toggle.X + toggle.W/2; got != wantCenter {
+		t.Errorf("logo center x=%g, want %g (nav icon axis)", got, wantCenter)
+	}
+
+	leftTab, ok := tt.Find("看网易云歌单")
+	if !ok {
+		t.Fatal("no NetEase playlist switch")
+	}
+	rightTab, ok := tt.Find("看哔哩哔哩歌单")
+	if !ok {
+		t.Fatal("no Bilibili playlist switch")
+	}
+	if leftTab.W != rightTab.W {
+		t.Errorf("switch halves have unequal widths %g and %g", leftTab.W, rightTab.W)
+	}
+	if leftTab.X != nav.X+12 {
+		t.Errorf("switch starts at x=%g, want %g", leftTab.X, nav.X+12)
+	}
+	if got, want := rightTab.X+rightTab.W, nav.X+nav.W-12; got != want {
+		t.Errorf("switch ends at x=%g, want %g", got, want)
+	}
+
+	biliNav, ok := tt.Find("哔哩哔哩")
+	if !ok {
+		t.Fatal("no Bilibili nav item")
+	}
+	group, ok := tt.Find("创建的歌单")
+	if !ok {
+		t.Fatal("no playlist group heading")
+	}
+	above := leftTab.Y - (biliNav.Y + biliNav.H)
+	below := group.Y - (leftTab.Y + leftTab.H)
+	if below <= above {
+		t.Errorf("gap below switch (%g) should exceed gap above (%g) to clear the underline", below, above)
+	}
+}
+
+// The sidebar logo breathes smoothly between the original gold and warm
+// amber-gold, and rests on warm amber-gold when motion is reduced.
+func TestSidebarLogoBreathColor(t *testing.T) {
+	base := time.Unix(0, 0)
+	if got := sidebarLogoColor(base, false); got != logoGold {
+		t.Errorf("phase 0 color = %+v, want %+v", got, logoGold)
+	}
+	if got := sidebarLogoColor(base.Add(logoBreathPeriod/2), false); got != logoWarm {
+		t.Errorf("half-period color = %+v, want %+v", got, logoWarm)
+	}
+	if got := sidebarLogoColor(base, true); got != logoWarm {
+		t.Errorf("reduced-motion color = %+v, want %+v", got, logoWarm)
+	}
+}
+
+// With NM_FRAMES set, saves sidebar renders in light and dark mode for visual
+// inspection of logo tint, top alignment, and the playlist source switch.
+func TestSidebarFrames(t *testing.T) {
+	dir := os.Getenv("NM_FRAMES")
+	if dir == "" {
+		t.Skip()
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	save := func(name string, tt *ui.Tester) {
+		t.Helper()
+		f, err := os.Create(filepath.Join(dir, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	a := editTestApp()
+	a.biliPlaylists = []biliPlaylist{
+		{ID: 900, Name: "日系翻唱与 Live 收藏", Mode: "songs", Collected: true},
+		{ID: 901, Name: "纯音乐 BGM 精选", Mode: "songs", Collected: true},
+	}
+	tt := ui.NewTester(a.view, 960, 720)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	save("sidebar-light-netease", tt)
+
+	if err := tt.Click("看哔哩哔哩歌单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	save("sidebar-light-bili", tt)
+
+	tt.SetDark(true)
+	if err := tt.Click("看网易云歌单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	save("sidebar-dark-netease", tt)
 }

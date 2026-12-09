@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -13,7 +14,36 @@ import (
 // suggestDelay is how long typing pauses before suggestions are asked for.
 const suggestDelay = 220 * time.Millisecond
 
-var sidebarLogo, _ = ui.DecodeBitmap(trayColor)
+// sidebarLogoLeft centers the 30-point toggle on the nav icons' axis (x=36.5),
+// and sidebarLogoGap places the search field on the nav labels' edge (x=58).
+const (
+	sidebarLogoLeft  = sidebarPad + 7.5
+	sidebarLogoWidth = 30
+	sidebarLogoGap   = 6.5
+
+	logoBreathPeriod = 7 * time.Second
+	logoBreathStep   = 100 * time.Millisecond
+)
+
+var (
+	logoGold = ui.Hex("#F3D99B")
+	logoWarm = ui.Hex("#E39B64")
+)
+
+// sidebarLogoColor returns the sidebar logo's tint along its slow breath
+// between the original gold and warm amber-gold.
+func sidebarLogoColor(now time.Time, still bool) ui.Color {
+	if still {
+		return logoWarm
+	}
+	rem := now.UnixNano() % int64(logoBreathPeriod)
+	if rem < 0 {
+		rem += int64(logoBreathPeriod)
+	}
+	phase := float64(rem) / float64(logoBreathPeriod)
+	t := float32(0.5 - 0.5*math.Cos(phase*2*math.Pi))
+	return logoGold.Mix(logoWarm, t)
+}
 
 // suggestState is what a search may be after, as its query is typed.
 type suggestState struct {
@@ -97,9 +127,9 @@ func (a *app) searchField(c *ui.Context) {
 	p := a.pal
 	// The field of search, and, at its left, the button that folds the
 	// sidebar away, as the official client's is: over the box, not in it.
-	row := ui.Row(c).Height(topBarHeight).Gap(7).AlignItems(ui.Center).Margin(0, 10, 16, 0)
+	row := ui.Row(c).Height(topBarHeight).AlignItems(ui.Center).Margin(0, 10, 16, 0)
 	row.Children(func() {
-		ui.Box(c).Width(30) // the logo is anchored to the window, over this space
+		ui.Box(c).Width(sidebarLogoLeft - sidebarPad + sidebarLogoWidth + sidebarLogoGap) // the logo is anchored to the window, over this space
 		field := ui.Row(c).Height(topBarHeight).PaddingX(12).Gap(8).Radius(radiusField).AlignItems(ui.Center).Grow(1)
 		if c.Focused(a.searchBox) {
 			field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
@@ -194,9 +224,17 @@ func (a *app) sidebarToggle(c *ui.Context) {
 	if a.settings.Sidebar {
 		label = "收起侧栏"
 	}
-	ui.Box(c.Key("sidebar-toggle")).Absolute().Left(sidebarPad).Top(sidebarPad).Size(30, topBarHeight).Center().Children(func() {
+	still := c.Preferences().ReduceMotion
+	ui.Box(c.Key("sidebar-toggle")).Absolute().Left(sidebarLogoLeft).Top(sidebarPad).Size(sidebarLogoWidth, topBarHeight).Center().Children(func() {
 		b := roundButton(c, 14, a.pal.text, label)
-		b.Children(func() { ui.Image(c, sidebarLogo).Size(22, 22).Fit(ui.Contain) })
+		b.Children(func() {
+			ui.Box(c).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Icon(iconLogo, r, sidebarLogoColor(p.Now(), still))
+				if !still {
+					p.After(logoBreathStep)
+				}
+			})
+		})
 		if b.Clicked() {
 			a.settings.Sidebar = !a.settings.Sidebar
 			a.settings.save()
