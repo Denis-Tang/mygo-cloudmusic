@@ -21,13 +21,15 @@ const (
 	sidebarLogoWidth = 30
 	sidebarLogoGap   = 6.5
 
-	logoBreathPeriod = 7 * time.Second
-	logoBreathStep   = 100 * time.Millisecond
+	logoBreathPeriod   = 7 * time.Second
+	logoBreathStep     = 100 * time.Millisecond
+	searchBreathPeriod = 2400 * time.Millisecond
 )
 
 var (
-	logoGold = ui.Hex("#F3D99B")
-	logoWarm = ui.Hex("#E39B64")
+	searchScaleSpring = ui.Animation{Spring: ui.SpringOptions{Duration: 380 * time.Millisecond, Bounce: 0.16}}
+	logoGold          = ui.Hex("#F3D99B")
+	logoWarm          = ui.Hex("#E39B64")
 )
 
 // sidebarLogoColor returns the sidebar logo's tint along its slow breath
@@ -131,17 +133,83 @@ func (a *app) searchField(c *ui.Context) {
 	row.Children(func() {
 		ui.Box(c).Width(sidebarLogoLeft - sidebarPad + sidebarLogoWidth + sidebarLogoGap) // the logo is anchored to the window, over this space
 		field := ui.Row(c.Key("search-field")).Height(topBarHeight).PaddingX(12).Gap(8).Radius(radiusField).AlignItems(ui.Center).Grow(1)
-		fbg, fborder, fring := p.hover, p.hairline, p.accent.Alpha(0)
-		if c.Focused(a.searchBox) {
-			fbg, fborder, fring = p.bg, p.accent.Alpha(0.6), p.accent.Alpha(0.25)
+		still := c.Preferences().ReduceMotion
+		focused := c.Focused(a.searchBox)
+		hovered := field.Hovered()
+
+		scale := float32(1)
+		if !still {
+			switch {
+			case focused:
+				scale = 1.015
+			case hovered:
+				scale = 1.02
+			}
+		}
+		field.TransformOrigin(0.5, 0.5).AnimatePose(ui.Pose{Scale: scale}, searchScaleSpring)
+
+		breathStart := ui.Local(field, "breath-start", func() time.Time { return time.Time{} })
+		lastBreath := ui.Local(field, "breath-val", func() float32 { return 0.5 })
+		breathing := hovered && !focused && !still
+		breath := float32(0.5)
+		if breathing {
+			if breathStart.IsZero() {
+				*breathStart = c.Now()
+			}
+			phase := float64(c.Now().Sub(*breathStart)%searchBreathPeriod) / float64(searchBreathPeriod)
+			breath = float32(0.35 + 0.65*(0.5-0.5*math.Cos(phase*2*math.Pi)))
+			*lastBreath = breath
+			c.AnimationFrame()
+		} else {
+			*breathStart = time.Time{}
+			if !still {
+				breath = *lastBreath
+			}
+		}
+		hoverGlow := field.AnimateTo("hover-glow", b2f(hovered && !focused), ui.Animation{Duration: 240 * time.Millisecond})
+		focusVis := field.AnimateTo("focus-vis", b2f(focused), ui.Animation{Duration: 180 * time.Millisecond})
+
+		glowTint := logoGold.Mix(white, 0.35)
+		hoverBg := ui.RGBA(255, 255, 255, 0.09)
+		hoverBorder := glowTint.Alpha(0.18 + 0.22*breath)
+		if !p.dark {
+			glowTint = p.accent.Mix(logoWarm, 0.5)
+			hoverBg = ui.RGBA(255, 255, 255, 0.78)
+			hoverBorder = glowTint.Alpha(0.18 + 0.20*breath)
+		}
+
+		fbg, fring := p.hover, p.accent.Alpha(0)
+		switch {
+		case focused:
+			fbg, fring = p.bg, p.accent.Alpha(0.25)
+		case hovered:
+			fbg = hoverBg
 		}
 		focusAnim := ui.Animation{Duration: 180 * time.Millisecond}
-		field.Background(field.AnimateColor("bg", fbg, focusAnim)).Border(1, field.AnimateColor("border", fborder, focusAnim))
+		field.Background(field.AnimateColor("bg", fbg, focusAnim))
+		rim := p.hairline.Mix(hoverBorder, hoverGlow).Mix(p.accent.Alpha(0.6), focusVis)
+		field.Border(1, rim)
 		if sh := field.AnimateColor("ring", fring, focusAnim); sh.A > 0 {
 			field.Shadow(0, 0, 0, 3, sh)
+		} else if hoverGlow > 0.01 {
+			haloAlpha := (0.10 + 0.14*breath) * hoverGlow
+			if !p.dark {
+				haloAlpha = (0.08 + 0.10*breath) * hoverGlow
+			}
+			field.Shadow(0, 2, 10+3*breath, 0.5+0.9*breath, glowTint.Alpha(haloAlpha))
 		}
 		field.Children(func() {
-			ui.Icon(c, iconSearch).Size(17, 17).TextColor(p.muted)
+			iconInk := p.muted
+			iconScale := float32(1)
+			if hovered || focused {
+				iconInk = p.text
+				if !still {
+					iconScale = 1.08
+				}
+			}
+			ic := ui.Icon(c.Key("search-icon"), iconSearch).Size(17, 17).TransformOrigin(0.5, 0.5)
+			ic.TextColor(ic.AnimateColor("ink", iconInk, hoverFade))
+			ic.AnimatePose(ui.Pose{Scale: iconScale}, searchScaleSpring)
 			cb := ui.ComboboxBase(c.Key("search"), &a.query)
 			in := cb.Input.Bind(&a.searchBox).Grow(1).MinWidth(0).
 				Placeholder("搜索音乐").FontSize(sideFont(13)).Label("搜索")

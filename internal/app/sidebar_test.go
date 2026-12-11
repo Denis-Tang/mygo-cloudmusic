@@ -396,6 +396,54 @@ func TestSidebarGroupChevronsAligned(t *testing.T) {
 	}
 }
 
+// Hovering the sidebar search bar starts its subtle lift and breathing glow,
+// settles cleanly with zero pending frames once unhovered, and skips motion
+// loops when ReduceMotion is enabled.
+func TestSidebarSearchFieldHoverBreathAndSettle(t *testing.T) {
+	a := editTestApp()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("idle sidebar requested a frame before hover")
+	}
+
+	search, ok := tt.Find("搜索")
+	if !ok {
+		t.Fatal("no sidebar search input")
+	}
+	cx, cy := search.X+search.W/2, search.Y+search.H/2
+
+	// Hovering over the search bar animates continuously for its breathing glow.
+	tt.Move(cx, cy)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !tt.FramePending() {
+		t.Fatal("hovered search field did not keep animating its breathing glow")
+	}
+
+	// Leaving the search bar eases back to rest and stops requesting frames.
+	tt.Move(600, 400)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("unhovered search field still has pending frames after settling")
+	}
+
+	// ReduceMotion suppresses the breathing loop while hovered once color fades settle.
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Move(cx, cy)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("hovered search field kept requesting frames under ReduceMotion")
+	}
+}
+
 // With NM_FRAMES set, saves sidebar renders in light and dark mode for visual
 // inspection of logo tint, top alignment, and the playlist source switch.
 func TestSidebarFrames(t *testing.T) {
@@ -445,4 +493,18 @@ func TestSidebarFrames(t *testing.T) {
 	tt.Advance(110 * time.Millisecond)
 	tt.Frame()
 	save("sidebar-mid-collapse", tt)
+
+	// Dark-mode sidebar with search bar hovered at peak breath glow.
+	aDark := editTestApp()
+	aDark.pl.Cue(aDark.playlists[10].Tracks)
+	ttDark := ui.NewTester(aDark.view, 960, 720)
+	ttDark.SetDark(true)
+	ttDark.Frame()
+	if s, ok := ttDark.Find("搜索"); ok {
+		ttDark.Move(s.X+s.W/2, s.Y+s.H/2)
+		ttDark.Frame()
+		ttDark.Advance(1200 * time.Millisecond)
+		ttDark.Frame()
+		save("sidebar-dark-search-hover", ttDark)
+	}
 }
