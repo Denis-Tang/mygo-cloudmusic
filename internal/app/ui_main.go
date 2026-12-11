@@ -694,10 +694,15 @@ func (a *app) content(c *ui.Context) {
 	}
 	// Pages mark where their content is, as they scroll.
 	a.underTop = false
+	enter := &ui.Motion{Y: 6}
+	if a.route.page == pageFM {
+		// Full-pane aurora backdrop fades in flush with all four edges.
+		enter = &ui.Motion{}
+	}
 	ui.Column(c.Key(keyOf(a.route))).Fill().Grow(1).MinHeight(0).Transition(ui.ElementTransition{
 		Duration: 180 * time.Millisecond,
 		Colors:   true,
-		Enter:    &ui.Motion{Y: 6},
+		Enter:    enter,
 	}).Children(func() {
 		switch a.route.page {
 		case pageHome:
