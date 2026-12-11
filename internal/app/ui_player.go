@@ -336,7 +336,7 @@ func (a *app) playerBar(c *ui.Context) {
 	// The controls keep the middle, between sides that share what is left:
 	// narrower, the middle shrinks, and what plays keeps room
 	// for its cover, some of its title and its heart.
-	const controls = 38 + 3*36 + 3*8 // collection, lyrics, queue and the speaker, and the gaps between
+	const controls = 38 + 2*36 + 2*8 // collection, lyrics and the speaker, and the gaps between
 	ui.Row(c).Absolute().Left(0).Right(0).Bottom(0).Height(playerBarHeight).Padding(8, 28, 0, sidebarContentLeft).Gap(20).AlignItems(ui.Center).Children(func() {
 		// What plays.
 		ui.Row(c).Grow(1).Basis(0).MinWidth(150).Children(func() {
@@ -427,9 +427,6 @@ func (a *app) playerBar(c *ui.Context) {
 			lb.TextColor(lb.AnimateColor("fg", lyr, hoverFade))
 			if lb.Clicked() && tr != nil {
 				a.nowPlaying, a.npPane = true, a.lyricsPaneChosen()
-			}
-			if iconButton(c.Key("queue"), iconQueue, 20, p.muted, "播放队列").Clicked() && tr != nil {
-				a.nowPlaying, a.npPane = true, paneQueue
 			}
 			a.volumeButton(c, p.text.Alpha(0.75))
 		})
