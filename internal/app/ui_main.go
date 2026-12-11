@@ -356,7 +356,7 @@ func (a *app) sidebar(c *ui.Context) {
 		ui.Scroll(c.Key("nav")).TrackScroll(&a.navScroll).Grow(1).Margin(0, -6).Padding(0, 16, 0, 6).Gap(4).Children(func() {
 			a.navItem(c, iconHome, "为你推荐", route{page: pageHome})
 			a.navItem(c, iconRadio, "私人 FM", route{page: pageFM})
-			a.navItem(c, iconHeart, "我的收藏", route{page: pageCollected})
+			a.navItem(c, iconHeartFill, "我的收藏", route{page: pageCollected})
 			a.navItem(c, iconFolder, "本地音乐", route{page: pageLocal})
 			a.navItemBadge(c, iconVideo, "哔哩哔哩", route{page: pageBili}, a.biliNewNum)
 			if a.searched.query != "" {
