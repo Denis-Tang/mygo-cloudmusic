@@ -8,19 +8,22 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"strings"
 	"syscall"
 	"time"
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/egoist/mygo"
+
 	"netease-music-mygo/internal/netease"
 )
 
-// The taskbar button's thumbnail toolbar: what Windows shows over the
-// window's preview when the pointer rests on the button. It is the bar's
-// controls, as the official client has them, and it works while the window
-// is in the taskbar: hidden to the notification area, there is no button to
-// carry it.
+// The taskbar button's thumbnail toolbar: what Windows shows under the
+// window's live preview when the pointer rests on the button. Keeping the
+// window's native DWM preview (instead of forcing an iconic bitmap) ensures
+// Alt+Tab, Task View and Snap Assist show the full main window, while the
+// playback buttons still work whenever the window is in the taskbar.
 
 var (
 	taskbarOle32    = syscall.NewLazyDLL("ole32.dll")
@@ -114,7 +117,6 @@ type taskbarControls struct {
 	iconSize int
 	icons    taskbarIcons
 	title    string
-	thumb    taskbarThumbnail
 }
 
 var (
@@ -142,7 +144,6 @@ func (t *taskbarControls) init(hwnd uintptr, a *app) {
 		if t.iconSize < 16 {
 			t.iconSize = 16
 		}
-		t.thumb.attach(hwnd)
 	}
 	if hwnd == 0 {
 		return
@@ -151,13 +152,6 @@ func (t *taskbarControls) init(hwnd uintptr, a *app) {
 	t.subclass = r != 0
 	// The button may already be there, or Explorer may make it later.
 	t.refresh()
-	a.win.OnReadyToShow(t.capturePreview)
-	a.win.OnMinimize(t.capturePreview)
-}
-
-func (t *taskbarControls) capturePreview() {
-	bg := t.app.collectPalette().bg
-	t.thumb.capture(t.app.win, color.RGBA{bg.R, bg.G, bg.B, 255})
 }
 
 func (t *taskbarControls) refresh() {
@@ -166,7 +160,6 @@ func (t *taskbarControls) refresh() {
 	}
 	tr := t.app.pl.Current()
 	t.setTitle(tr)
-	t.thumb.show(tr)
 	t.tryAt = time.Time{}
 	t.ready = false
 	playing := tr != nil && t.app.pl.Playing()
@@ -174,8 +167,23 @@ func (t *taskbarControls) refresh() {
 	t.sync(tr, playing, liked)
 }
 
-// setTitle follows the track with the window's title, which the preview card
-// keeps as its header.
+// taskbarTitle formats the OS window title: "<track> - <app>" while a track
+// is loaded, and "<app>" when idle.
+func taskbarTitle(tr *netease.Track) string {
+	appName := mygo.App.Name()
+	if tr != nil {
+		if name := strings.TrimSpace(tr.Name); name != "" {
+			if appName == "" {
+				return name
+			}
+			return name + " - " + appName
+		}
+	}
+	return appName
+}
+
+// setTitle follows the track with the window's title, shown in Alt+Tab,
+// Task View and the taskbar preview header.
 func (t *taskbarControls) setTitle(tr *netease.Track) {
 	if t.app == nil || t.app.win == nil {
 		return
@@ -193,7 +201,6 @@ func (t *taskbarControls) sync(tr *netease.Track, playing, liked bool) {
 		return
 	}
 	t.setTitle(tr)
-	t.thumb.show(tr)
 	if tr == nil {
 		if t.state.valid {
 			t.clear()
@@ -334,11 +341,6 @@ func (t *taskbarControls) close() {
 		}
 		t.icons = taskbarIcons{}
 	}
-	if t.thumb.preview != 0 {
-		procDeleteObject.Call(t.thumb.preview)
-		t.thumb.preview = 0
-	}
-	t.thumb.hwnd = 0
 	taskbarApp = nil
 }
 
@@ -359,16 +361,6 @@ func taskbarWindowProc(hwnd, msg, wParam, lParam, id, ref uintptr) uintptr {
 				a.likeCurrent()
 			}
 			a.redraw()
-			return 0
-		}
-		if uint32(msg) == wmSendIconicThumbnail {
-			a.taskbar.thumb.reply(lParam)
-			a.taskbar.thumb.live()
-			a.taskbar.capturePreview()
-			return 0
-		}
-		if uint32(msg) == wmSendIconicLivePreview {
-			a.taskbar.thumb.live()
 			return 0
 		}
 		if taskbarButtonCreatedMsg != 0 && uint32(msg) == taskbarButtonCreatedMsg {
