@@ -100,10 +100,17 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 			x = width * float32(st.v/dur)
 		}
 		s.Children(func() {
-			ui.Text(c, clock(secs(st.v))+" / "+clock(pl.Duration())).Absolute().
+			ui.Text(c.Key("scrub-tip"), clock(secs(st.v))+" / "+clock(pl.Duration())).Absolute().
 				Left(max(8, min(width-120, x-56))).Bottom(height+8).Padding(6, 12).
 				Radius(radiusPill).Background(ui.RGBA(0, 0, 0, 0.85)).TextColor(white).
-				FontSize(12).FontWeight(600).FontFeatures("tnum").SingleLine().PassThrough()
+				FontSize(12).FontWeight(600).FontFeatures("tnum").SingleLine().PassThrough().
+				TransformOrigin(0.5, 1).
+				Transition(ui.ElementTransition{
+					Animation: &ui.Snappy,
+					Colors:    true,
+					Enter:     &ui.Motion{Y: 4, Scale: 0.94},
+					Exit:      &ui.Motion{Y: 3, Scale: 0.96},
+				})
 		})
 	}
 	return s
@@ -115,6 +122,19 @@ func (a *app) tickTimes(c *ui.Context) {
 	if a.pl.Playing() && a.pl.Ready() {
 		pos := a.pl.Position()
 		c.After(time.Second - pos%time.Second + 10*time.Millisecond)
+	}
+}
+
+// slideEnter eases a freshly opened attached popover into place along Y via
+// Translate, which survives AttachTo's post-transition layout pass.
+func slideEnter(el ui.Element, fromY float32, anim ui.Animation) {
+	seen := ui.Local(el, "slide-enter", func() bool { return false })
+	if !*seen {
+		*seen = true
+		el.Jump("slide-y", fromY)
+	}
+	if y := el.AnimateTo("slide-y", 0, anim); y != 0 {
+		el.Translate(0, y)
 	}
 }
 
@@ -133,7 +153,14 @@ func (a *app) volumeButton(c *ui.Context, color ui.Color) {
 		const arrow = 7
 		panel.AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, arrow+3, 0).Width(52).Padding(11, 0, 12, 0).
 			Radius(radiusCard).Background(pop.fill).Border(0.5, pop.edge).Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).
-			AlignItems(ui.Center).Gap(8).Label("音量")
+			AlignItems(ui.Center).Gap(8).Label("音量").TransformOrigin(0.5, 1).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Scale: 0.94},
+				Exit:      &ui.Motion{Scale: 0.96, Y: 4},
+			})
+		slideEnter(panel, 4, ui.Snappy)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
 			// The arrow pointing at the speaker, its sides edged as the
 			// panel is, over the panel's border.
@@ -172,7 +199,11 @@ func (a *app) nativeVolumeSlider(c *ui.Context, pop popover) {
 		a.pl.SetVolume(a.volume)
 	}
 	s.HandleInput(func(ev ui.InputEvent) bool { return a.scrollVolume(ev) })
-	pressed := s.Pressed()
+	knobFill := pop.knob
+	if s.Pressed() {
+		knobFill = knobFill.Mix(ui.RGB(0, 0, 0), 0.06)
+	}
+	knobFill = s.AnimateColor("knob", knobFill, hoverFade)
 	v := float32(a.volume)
 	accent := a.pal.accent
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -184,11 +215,7 @@ func (a *app) nativeVolumeSlider(c *ui.Context, pop popover) {
 		k := ui.Rect{X: r.X + (r.W-knob)/2, Y: y - knob/2, W: knob, H: knob}
 		p.Shadow(k, knob/2, 0, 0.5, 1.5, 0, ui.RGBA(0, 0, 0, 0.3))
 		p.Shadow(k, knob/2, 0, 1, 4, 0, ui.RGBA(0, 0, 0, 0.12))
-		fill := pop.knob
-		if pressed {
-			fill = fill.Mix(ui.RGB(0, 0, 0), 0.06)
-		}
-		p.Fill(k, fill, knob/2)
+		p.Fill(k, knobFill, knob/2)
 		p.Stroke(k, ui.RGBA(0, 0, 0, 0.08), knob/2, 0.5)
 	})
 }
@@ -262,7 +289,9 @@ func (a *app) transport(c *ui.Context, color, dim, on ui.Color, size float32) {
 		if pl.Shuffle() {
 			shuffle = on
 		}
-		if iconButton(c.Key("shuffle"), iconShuffle, size*0.62, shuffle, "随机播放").Clicked() {
+		sb := iconButton(c.Key("shuffle"), iconShuffle, size*0.62, shuffle, "随机播放")
+		sb.TextColor(sb.AnimateColor("fg", shuffle, hoverFade))
+		if sb.Clicked() {
 			pl.ToggleShuffle()
 		}
 		if iconButton(c.Key("prev"), iconPrev, size*0.85, color, "上一首").Clicked() {
@@ -281,7 +310,9 @@ func (a *app) transport(c *ui.Context, color, dim, on ui.Color, size float32) {
 		case player.RepeatOne:
 			repeat, ricon = on, iconRepeat1
 		}
-		if iconButton(c.Key("repeat"), ricon, size*0.62, repeat, "循环").Clicked() {
+		rb := iconButton(c.Key("repeat"), ricon, size*0.62, repeat, "循环")
+		rb.TextColor(rb.AnimateColor("fg", repeat, hoverFade))
+		if rb.Clicked() {
 			pl.CycleRepeat()
 		}
 	})
@@ -338,9 +369,9 @@ func (a *app) playerBar(c *ui.Context) {
 				}
 				cov.Children(func() {
 					a.cover(c, tr.Album.PicURL, 120, 48, radiusTile).Shadow(0, 2, 8, 0, p.cardShade)
-					if hovered {
-						ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radiusTile).Center().
-							Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
+					if ov := cov.AnimateTo("hover-overlay", b2f(hovered), hoverFade); ov > 0.01 {
+						ui.Box(c.Key("hover-overlay")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radiusTile).Center().
+							Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Opacity(ov).Children(func() {
 							ui.Icon(c, iconDown).Size(18, 18).Rotate(180)
 						})
 					}
@@ -392,7 +423,9 @@ func (a *app) playerBar(c *ui.Context) {
 			if tr != nil && tr.ProgramID != 0 {
 				label = "节目简介"
 			}
-			if iconButton(c.Key("lyrics"), iconLyrics, 20, lyr, label).Clicked() && tr != nil {
+			lb := iconButton(c.Key("lyrics"), iconLyrics, 20, lyr, label)
+			lb.TextColor(lb.AnimateColor("fg", lyr, hoverFade))
+			if lb.Clicked() && tr != nil {
 				a.nowPlaying, a.npPane = true, a.lyricsPaneChosen()
 			}
 			if iconButton(c.Key("queue"), iconQueue, 20, p.muted, "播放队列").Clicked() && tr != nil {

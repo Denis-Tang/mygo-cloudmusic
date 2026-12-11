@@ -280,6 +280,12 @@ func (a *app) fmCard(c *ui.Context) {
 	card := ui.Box(c.Key("fm-card")).Height(320).Radius(radiusPanel).Background(ui.Hex("#232328")).TextColor(white).
 		Shadow(0, 18, 44, -16, a.pal.cardShade)
 	reduceMotion := c.Preferences().ReduceMotion
+	if reduceMotion && a.fmASCII.windVel != 0 && a.fmASCII.energy == 0 {
+		// windVel does not affect the rendered ASCII grid; clearing it during
+		// build avoids a redundant recompute if the route container fades in
+		// from opacity 0 on its first frame.
+		a.fmASCII.windVel = 0
+	}
 	switch {
 	case tr == nil || tr.Album.PicURL == "":
 		a.fmASCII.setTarget(c.Now(), "", fmDefaultPalette(), nil, reduceMotion)

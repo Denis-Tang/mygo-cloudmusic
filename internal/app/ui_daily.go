@@ -62,9 +62,13 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 	card.Background(deep)
 	lift := card.AnimateTo("lift", b2f(hovered), ui.Snappy)
 	card.Shadow(0, 14+8*lift, 34+12*lift, -14, a.pal.cardShade)
-	// A sheen sweeps across once as the pointer comes in.
+	// A sheen sweeps across once as the pointer comes in, and fades out
+	// smoothly if the pointer leaves mid-sweep instead of snapping away.
+	sheenVis := card.AnimateTo("sheen-vis", b2f(hovered && !still), ui.Animation{Duration: 220 * time.Millisecond})
 	sweep := float32(0)
 	if hovered && !still {
+		sweep = card.AnimateTo("sweep", 1, ui.Animation{Duration: 1100 * time.Millisecond, Ease: ui.EaseInOut})
+	} else if sheenVis > 0.005 {
 		sweep = card.AnimateTo("sweep", 1, ui.Animation{Duration: 1100 * time.Millisecond, Ease: ui.EaseInOut})
 	} else {
 		card.Jump("sweep", 0)
@@ -111,7 +115,7 @@ func (a *app) dailyCard(c *ui.Context, now time.Time) {
 			if showStack {
 				cx = r.X + r.W - dailyPadX - stackWidth + sleeveLeft + sleeveSize/2 + recordOut(out)
 			}
-			drawDailyBackdrop(p, r, backdrop, deep, rich, glow, cx, float32(spin.angle), sweep)
+			drawDailyBackdrop(p, r, backdrop, deep, rich, glow, cx, float32(spin.angle), sweep, sheenVis)
 			// The day, set huge and faint after the words, cut off by the
 			// foot, where the covers leave it room.
 			if showDay {
@@ -230,7 +234,7 @@ func dailyColors(art *artwork) (deep, rich, glow ui.Color) {
 // record turns at cx, and grooves rippling out from it, which travel as
 // the record turns to angle; and, as sweep goes from 0 to 1, a sheen
 // crossing it.
-func drawDailyBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich, glow ui.Color, cx, angle, sweep float32) {
+func drawDailyBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich, glow ui.Color, cx, angle, sweep, sheenVis float32) {
 	cy := r.Y + r.H/2
 	p.Clip(r, dailyRadius, func() {
 		p.FillGradient(r, ui.LinearGradient{Angle: 100, Oklab: true, Stops: []ui.GradientStop{
@@ -261,11 +265,11 @@ func drawDailyBackdrop(p *ui.Painter, r ui.Rect, blurred *ui.Bitmap, deep, rich,
 			a *= min(1, (rr-recordSize/2-6)/gap)
 			p.Stroke(ui.Rect{X: cx - rr, Y: cy - rr, W: 2 * rr, H: 2 * rr}, white.Alpha(a), rr, 1)
 		}
-		if sweep > 0 && sweep < 1 {
+		if sheenVis > 0.005 && sweep > 0 && sweep < 1 {
 			at := -0.25 + 1.5*sweep
 			p.FillGradient(r, ui.LinearGradient{Angle: 110, Stops: []ui.GradientStop{
 				{Color: white.Alpha(0), At: clamp01(at - 0.12)},
-				{Color: white.Alpha(0.13 * (1 - sweep*0.5)), At: clamp01(at)},
+				{Color: white.Alpha(0.13 * (1 - sweep*0.5) * sheenVis), At: clamp01(at)},
 				{Color: white.Alpha(0), At: clamp01(at + 0.12)},
 			}}, 0)
 		}
@@ -344,23 +348,36 @@ func (a *app) dailyPlayButton(c *ui.Context, songs []netease.Track, ours, playin
 	}
 	b.Label(label)
 	b.Children(func() {
+		glyphKey := "play"
 		if playing && !b.Hovered() {
-			ui.Box(c).Size(14, 13).Draw(func(p *ui.Painter, r ui.Rect) {
-				lv, live := a.pl.Levels()
-				a.dailyBars.step(p.Now(), lv, live)
-				drawBars(p, r, &a.dailyBars, 4, white, 2.5)
-				if live || a.dailyBars.group(0, player.Bands) > 0.01 {
-					p.AnimationFrameRate(dailyRate)
-				}
-			})
-		} else {
-			icon := iconPlay
-			if playing {
-				icon = iconPause
-			}
-			ui.Icon(c, icon).Size(iconSize, iconSize)
+			glyphKey = "bars"
+		} else if playing {
+			glyphKey = "pause"
 		}
-		ui.Text(c, label).FontSize(fontSize).FontWeight(500).SingleLine()
+		ui.Box(c.Key(glyphKey)).Center().Transition(ui.ElementTransition{
+			Duration: 150 * time.Millisecond,
+			Colors:   true,
+			Enter:    &ui.Motion{Scale: 0.78},
+		}).Children(func() {
+			if playing && !b.Hovered() {
+				ui.Box(c).Size(14, 13).Draw(func(p *ui.Painter, r ui.Rect) {
+					lv, live := a.pl.Levels()
+					a.dailyBars.step(p.Now(), lv, live)
+					drawBars(p, r, &a.dailyBars, 4, white, 2.5)
+					if live || a.dailyBars.group(0, player.Bands) > 0.01 {
+						p.AnimationFrameRate(dailyRate)
+					}
+				})
+			} else {
+				icon := iconPlay
+				if playing {
+					icon = iconPause
+				}
+				ui.Icon(c, icon).Size(iconSize, iconSize)
+			}
+		})
+		ui.Text(c.Key(label), label).FontSize(fontSize).FontWeight(500).SingleLine().
+			Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Colors: true, Enter: &ui.Motion{Y: 2}})
 	})
 	if b.Clicked() {
 		if ours {

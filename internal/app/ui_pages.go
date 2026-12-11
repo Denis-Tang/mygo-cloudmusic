@@ -141,7 +141,7 @@ func (a *app) homeBiliSection(c *ui.Context, width float32) {
 		if btn.Hovered() {
 			fg = p.text
 		}
-		btn.TextColor(fg).Children(func() {
+		btn.TextColor(btn.AnimateColor("fg", fg, hoverFade)).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
 				ui.Text(c, "更多").FontSize(13)
 				ui.Icon(c, iconForward).Size(13, 13)
@@ -281,10 +281,9 @@ func (a *app) mediaCard(c *ui.Context, name, cover string, playCount float64, su
 		lift := ui.Pose{}
 		if hovered {
 			lift = ui.Pose{Y: -3}
-			art.Shadow(0, 12, 28, -6, p.cardShade)
-		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
 		}
+		shadow := art.AnimateTo("shadow", b2f(hovered), ui.Snappy)
+		art.Shadow(0, 2+10*shadow, 8+20*shadow, -2-4*shadow, p.cardShade)
 		art.AnimatePose(lift, ui.Snappy)
 		art.Children(func() {
 			a.coverFill(c, cover, 400, radiusCover)
@@ -466,7 +465,6 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 // trackRows lists tracks under a header, which scrolls with them; a click
 // plays the list from the track clicked.
 func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, header func(c *ui.Context), footer ...func(c *ui.Context)) {
-	p := a.pal
 	cur := a.pl.Current()
 	// A song's menu can take it out of the playlist it is listed in.
 	var pid int64
@@ -493,92 +491,144 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 			footer[i-len(tracks)-1](c)
 			return
 		}
-		i--
-		tr := &tracks[i]
-		playing := cur != nil && cur.ID == tr.ID
-		row := ui.ButtonBase(c.Key(tr.ID)).Height(64).PaddingX(12).Gap(14).Radius(radiusRow).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
-		hovered := row.Hovered()
-		bg := ui.Transparent
-		switch {
-		case playing:
-			bg = p.accent.Alpha(0.09)
-		case hovered:
-			bg = p.hover
-		}
-		row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
-		if !tr.Playable() {
-			row.Opacity(0.42)
-		}
-		row.Children(func() {
-			ui.Box(c).Width(26).Center().Children(func() {
-				switch {
-				case playing:
-					a.nowPlayingBars(c)
-				case hovered && tr.Playable():
-					ui.Icon(c, iconPlay).Size(13, 13).TextColor(p.text)
-				default:
-					ui.Textf(c, "%d", i+1).FontSize(16).FontFeatures("tnum").TextColor(p.faint)
-				}
-			})
-			if covers {
-				a.cover(c, tr.Album.PicURL, 120, 44, radiusTile)
-			}
-			ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
-				name := p.text
-				if playing {
-					name = p.accent
-				}
-				spans := []ui.Span{{Text: tr.Name, Color: name}}
-				if len(tr.Alias) > 0 {
-					spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.faint})
-				}
-				ui.RichText(c, spans...).FontSize(17).SingleLine()
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					if !tr.Playable() {
-						ui.Text(c, "VIP").FontSize(12).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(radiusTile/2).Border(1, p.accent.Alpha(0.6))
-					}
-					a.artistLinks(c, tr, p.faint, p.text).FontSize(15).SingleLine().Shrink(1).MinWidth(0)
-					if tr.ID < 0 {
-						// A video of Bilibili's: the site was asked what it
-						// has for the song, and the page says what it said.
-						if src := a.biliSourceOf(tr.ID); src.done {
-							label, ink := "网易云无音源", p.muted
-							if src.track != nil {
-								label, ink = "网易云有音源", p.muted
-							}
-							ui.Text(c, label).FontSize(12).TextColor(ink).Padding(1, 6).Radius(radiusPill).Background(ink.Alpha(0.12)).SingleLine()
-						}
-					}
-					if tr.Reason != "" {
-						ui.Text(c, tr.Reason).FontSize(12).TextColor(p.accent).Padding(1, 6).Radius(radiusPill).Background(p.accent.Alpha(0.1)).SingleLine()
-					}
-				})
-			})
-			if wide {
-				album := ui.RichText(c).Grow(2).Basis(0).MinWidth(0).FontSize(15).TextColor(p.faint).SingleLine()
-				album.Children(func() {
-					if tr.Album.ID == 0 {
-						ui.Text(c, tr.Album.Name)
-					} else {
-						a.link(c.Key("album"), tr.Album.Name, p.faint, p.text, route{page: pageAlbum, id: tr.Album.ID})
-					}
-				})
-			}
-			// A liked song's heart shows; the others' as the pointer is on them.
-			if tr.ID > 0 {
-				ui.Box(c).Size(32, 32).Center().Children(func() {
-					if a.liked[tr.ID] || hovered {
-						a.likeButton(c.Key("like"), tr, 18, p.faint)
-					}
-				})
-			}
-			ui.Text(c, clock(tr.Length())).FontSize(15).FontFeatures("tnum").TextColor(p.faint).Width(44).TextAlign(ui.End)
-			a.songMenu(c, row, tr, pid, p.faint)
-		})
-		if row.Clicked() && tr.Playable() {
-			a.pl.PlayQueue(tracks, i)
-		}
+		a.trackRow(c, tracks, i-1, covers, wide, pid, cur)
 	}).Grow(1).Padding(top+pageGap, a.pagePadX(c)-12, bottom+32, a.pagePadX(c)-12).ScrollbarInsets(top, 0, bottom, 0)
+}
+
+// trackRow renders a single track entry for both virtualized track lists and
+// tabbed scroll pages, keeping identical spacing, hover feedback and actions.
+func (a *app) trackRow(c *ui.Context, tracks []netease.Track, i int, covers, wide bool, pid int64, cur *netease.Track) {
+	p := a.pal
+	tr := &tracks[i]
+	playing := cur != nil && cur.ID == tr.ID
+	row := ui.ButtonBase(c.Key(tr.ID)).Height(64).PaddingX(12).Gap(14).Radius(radiusRow).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+	hovered := row.Hovered()
+	bg := ui.Transparent
+	switch {
+	case playing:
+		bg = p.accent.Alpha(0.09)
+	case hovered:
+		bg = p.hover
+	}
+	row.Background(row.AnimateColor("bg", bg, ui.Animation{Duration: 100 * time.Millisecond}))
+	if !tr.Playable() {
+		row.Opacity(0.42)
+	}
+	row.Children(func() {
+		ui.Box(c).Width(26).Center().Children(func() {
+			switch {
+			case playing:
+				a.nowPlayingBars(c)
+			case hovered && tr.Playable():
+				ui.Icon(c, iconPlay).Size(13, 13).TextColor(p.text)
+			default:
+				ui.Textf(c, "%d", i+1).FontSize(16).FontFeatures("tnum").TextColor(p.faint)
+			}
+		})
+		if covers {
+			a.cover(c, tr.Album.PicURL, 120, 44, radiusTile)
+		}
+		ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
+			name := p.text
+			if playing {
+				name = p.accent
+			}
+			spans := []ui.Span{{Text: tr.Name, Color: name}}
+			if len(tr.Alias) > 0 {
+				spans = append(spans, ui.Span{Text: "（" + tr.Alias[0] + "）", Color: p.faint})
+			}
+			ui.RichText(c, spans...).FontSize(17).SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				if !tr.Playable() {
+					ui.Text(c, "VIP").FontSize(12).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(radiusTile/2).Border(1, p.accent.Alpha(0.6))
+				}
+				a.artistLinks(c, tr, p.faint, p.text).FontSize(15).SingleLine().Shrink(1).MinWidth(0)
+				if tr.ID < 0 {
+					// A video of Bilibili's: the site was asked what it
+					// has for the song, and the page says what it said.
+					if src := a.biliSourceOf(tr.ID); src.done {
+						label, ink := "网易云无音源", p.muted
+						if src.track != nil {
+							label, ink = "网易云有音源", p.muted
+						}
+						ui.Text(c, label).FontSize(12).TextColor(ink).Padding(1, 6).Radius(radiusPill).Background(ink.Alpha(0.12)).SingleLine()
+					}
+				}
+				if tr.Reason != "" {
+					ui.Text(c, tr.Reason).FontSize(12).TextColor(p.accent).Padding(1, 6).Radius(radiusPill).Background(p.accent.Alpha(0.1)).SingleLine()
+				}
+			})
+		})
+		if wide {
+			album := ui.RichText(c).Grow(2).Basis(0).MinWidth(0).FontSize(15).TextColor(p.faint).SingleLine()
+			album.Children(func() {
+				if tr.Album.ID == 0 {
+					ui.Text(c, tr.Album.Name)
+				} else {
+					a.link(c.Key("album"), tr.Album.Name, p.faint, p.text, route{page: pageAlbum, id: tr.Album.ID})
+				}
+			})
+		}
+		// A liked song's heart shows; the others' ease in as the pointer is on them.
+		if tr.ID > 0 {
+			ui.Box(c).Size(32, 32).Center().Children(func() {
+				if a.liked[tr.ID] || hovered {
+					a.likeButton(c.Key("like"), tr, 18, p.faint).Transition(ui.ElementTransition{
+						Duration: 140 * time.Millisecond,
+						Colors:   true,
+						Enter:    &ui.Motion{Scale: 0.85},
+						Exit:     &ui.Motion{Scale: 0.85},
+					})
+				}
+			})
+		}
+		ui.Text(c, clock(tr.Length())).FontSize(15).FontFeatures("tnum").TextColor(p.faint).Width(44).TextAlign(ui.End)
+		a.songMenu(c, row, tr, pid, p.faint)
+	})
+	if row.Clicked() && tr.Playable() {
+		a.pl.PlayQueue(tracks, i)
+	}
+}
+
+// trackListInline renders tracks inside a scrollPage pane, bleeding its hover
+// pills 12px into the page margin to match trackRows alignment while keeping
+// the page header and segmented tabs mounted in the same scroll container.
+func (a *app) trackListInline(c *ui.Context, tracks []netease.Track, covers bool) {
+	w, _ := c.Size()
+	wide := w-a.sidebarWidth() > 820 && a.route.page != pageAlbum
+	cur := a.pl.Current()
+	ui.Column(c).Margin(0, -12).Children(func() {
+		for i := range tracks {
+			a.trackRow(c, tracks, i, covers, wide, 0, cur)
+		}
+	})
+}
+
+// trackSkeletonInline renders placeholder track rows inside a scrollPage pane.
+func (a *app) trackSkeletonInline(c *ui.Context, s shimmer, covers bool) {
+	w, h := c.Size()
+	wide := w-a.sidebarWidth() > 820
+	ui.Column(c.Key("track-skeleton")).Margin(0, -12).Children(func() {
+		for i := range max(8, int(h/66)) {
+			ui.Row(c.Key(i)).Height(64).Shrink(0).PaddingX(12).Gap(14).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Width(26).Center().Children(func() { s.text(c, 16, 1.3).Width(12) })
+				if covers {
+					s.bone(c, 6).Size(44, 44)
+				}
+				ui.Column(c).Grow(3).Basis(0).MinWidth(0).Gap(3).Children(func() {
+					s.text(c, 17, 1.3).WidthPercent(boneWidth(i) * 0.8)
+					s.text(c, 14, 1.3).WidthPercent(boneWidth(i+5) * 0.55)
+				})
+				if wide {
+					ui.Box(c).Grow(2).Basis(0).MinWidth(0).Children(func() {
+						s.text(c, 14, 1.3).WidthPercent(boneWidth(i+3) * 0.8)
+					})
+				}
+				ui.Box(c).Size(32, 32)
+				ui.Row(c).Width(44).Justify(ui.End).Children(func() { s.text(c, 14, 1.3).Width(30) })
+			})
+		}
+	})
 }
 
 // nowPlayingBars dance in the row of the track playing.

@@ -220,7 +220,12 @@ func (a *app) commentsPane(c *ui.Context, tr *netease.Track) {
 				switch {
 				case cs.loading:
 				case cs.err != "":
-					retry := ui.ButtonBase(c.Key("retry")).Padding(6, 14).Radius(radiusPill).Background(white.Alpha(0.1)).Label("重试")
+					retry := ui.ButtonBase(c.Key("retry")).Padding(6, 14).Radius(radiusPill).Label("重试")
+					rbg := white.Alpha(0.1)
+					if retry.Hovered() {
+						rbg = white.Alpha(0.18)
+					}
+					retry.Background(retry.AnimateColor("bg", rbg, hoverFade))
 					retry.Children(func() {
 						ui.Text(c, "加载失败，点按重试").FontSize(15).TextColor(white.Alpha(0.82))
 					})
@@ -286,6 +291,11 @@ func (a *app) commentLike(c *ui.Context, cm *netease.Comment) {
 		fg = white.Alpha(0.82)
 	}
 	b.TextColor(b.AnimateColor("fg", fg, ui.Animation{Duration: 120 * time.Millisecond}))
+	pose := ui.Pose{}
+	if b.Pressed() {
+		pose.Scale = 0.92
+	}
+	b.AnimatePose(pose, ui.Snappy)
 	b.Children(func() {
 		icon := iconThumb
 		if cm.Liked {

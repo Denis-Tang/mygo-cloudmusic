@@ -384,7 +384,24 @@ func (a *app) radioChip(c *ui.Context, name string, ink ui.Color) {
 		icon, exit = iconHeartFill, "退出心动模式"
 	}
 	chip := ui.ButtonBase(c.Key("radio-chip")).Gap(5).Padding(3, 6, 3, 8).Margin(0, 0, 4, 0).Radius(radiusPill).
-		AlignItems(ui.Center).AlignSelf(ui.Start).FocusRing(false).Label(exit).Tooltip(exit)
+		AlignItems(ui.Center).AlignSelf(ui.Start).FocusRing(false).Label(exit).Description(exit)
+	ui.TooltipBase(c.Key("radio-tip"), chip, func(tip ui.Element) {
+		fill := ui.RGBA(20, 20, 22, 0.92)
+		if !c.Theme().Dark {
+			fill = ui.RGBA(28, 32, 42, 0.92)
+		}
+		tip.AttachTo(chip, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
+			Padding(5, 9).Radius(radiusTile).Background(fill).TextColor(white).FontSize(12).
+			Shadow(0, 4, 12, -2, ui.RGBA(0, 0, 0, 0.28)).TransformOrigin(0.5, 1).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Scale: 0.94},
+				Exit:      &ui.Motion{Scale: 0.96, Y: 3},
+			})
+		slideEnter(tip, 3, ui.Snappy)
+		tip.Children(func() { ui.Text(c, exit).SingleLine() })
+	})
 	var hover float32
 	if chip.Hovered() {
 		hover = 1
@@ -504,9 +521,11 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 					// Nearly gone under a hot comment.
 					alpha *= quietFaded
 				}
+				bg := ink.Alpha(0)
 				if line.Hovered() {
-					line.Background(ink.Alpha(0.06))
+					bg = ink.Alpha(0.06)
 				}
+				line.Background(line.AnimateColor("bg", bg, hoverFade))
 				scale := float32(0.94)
 				if on {
 					scale = 1

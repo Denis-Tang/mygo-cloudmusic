@@ -275,12 +275,18 @@ func (a *app) biliHeader(c *ui.Context) {
 		}
 	})
 	ui.Row(c).Height(topBarHeight).Margin(0, 0, 20, 0).Children(func() {
-		field := ui.Row(c).Height(topBarHeight).PaddingX(12).Gap(8).Radius(radiusField).
+		field := ui.Row(c.Key("bili-field")).Height(topBarHeight).PaddingX(12).Gap(8).Radius(radiusField).
 			Grow(1).MaxWidth(560).AlignItems(ui.Center)
-		if c.Focused(a.biliBox) {
-			field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
-		} else {
-			field.Background(p.hover).Border(1, p.hairline)
+		focused := c.Focused(a.biliBox)
+		fbg, fborder, fring := p.hover, p.hairline, p.accent.Alpha(0)
+		if focused {
+			fbg, fborder, fring = p.bg, p.accent.Alpha(0.6), p.accent.Alpha(0.25)
+		}
+		focusAnim := ui.Animation{Duration: 160 * time.Millisecond}
+		field.Background(field.AnimateColor("bg", fbg, focusAnim)).
+			Border(1, field.AnimateColor("border", fborder, focusAnim))
+		if sh := field.AnimateColor("ring", fring, focusAnim); sh.A > 0 {
+			field.Shadow(0, 0, 0, 3, sh)
 		}
 		field.Children(func() {
 			ui.Icon(c, iconSearch).Size(17, 17).TextColor(p.muted)
@@ -306,6 +312,11 @@ func (a *app) biliHeader(c *ui.Context) {
 	}
 }
 
+type biliPageKey struct {
+	shown string
+	empty bool
+}
+
 // biliPage is the uploaders followed turned into playlists, like the page
 // of recommendations, and the search over videos and uploaders.
 func (a *app) biliPage(c *ui.Context) {
@@ -315,16 +326,19 @@ func (a *app) biliPage(c *ui.Context) {
 	if len(a.follows) > 0 && time.Since(a.biliPulled) > 5*time.Minute {
 		a.refreshBiliFeed()
 	}
-	switch {
-	case a.biliShown != "":
-		// What was searched for comes first, over the feed: a video a link
-		// names may be one no uploader followed posted.
-		a.biliResults(c)
-	case len(a.follows) == 0:
-		a.biliEmpty(c)
-	default:
-		a.biliHome(c)
-	}
+	key := biliPageKey{shown: a.biliShown, empty: a.biliShown == "" && len(a.follows) == 0}
+	ui.Column(c.Key(key)).Grow(1).MinHeight(0).Transition(paneMotion).Children(func() {
+		switch {
+		case a.biliShown != "":
+			// What was searched for comes first, over the feed: a video a link
+			// names may be one no uploader followed posted.
+			a.biliResults(c)
+		case len(a.follows) == 0:
+			a.biliEmpty(c)
+		default:
+			a.biliHome(c)
+		}
+	})
 }
 
 // biliHome is the feed of the uploaders followed: their latest videos, each
@@ -334,21 +348,23 @@ func (a *app) biliHome(c *ui.Context) {
 	a.scrollPage(c, func() {
 		a.biliHeader(c)
 		a.biliFollowStrip(c)
-		if len(videos) == 0 {
-			if a.biliLoadingFeed {
-				a.section(c, "最新投稿")
-				cols := a.columns(c, 220)
-				a.videoCardsSkeleton(c, a.pageShimmer(c), cols*2, cols)
+		pane(c, a.biliFilter, func() {
+			if len(videos) == 0 {
+				if a.biliLoadingFeed {
+					a.section(c, "最新投稿")
+					cols := a.columns(c, 220)
+					a.videoCardsSkeleton(c, a.pageShimmer(c), cols*2, cols)
+					return
+				}
+				a.emptyState(c, "还没有新的投稿", "点右上角的刷新再看一次", "刷新", a.refreshBiliFeed)
 				return
 			}
-			a.emptyState(c, "还没有新的投稿", "点右上角的刷新再看一次", "刷新", a.refreshBiliFeed)
-			return
-		}
-		a.section(c, a.biliSectionTitle())
-		ui.Grid(c).Columns(a.columns(c, 220)).GapX(20).GapY(24).Children(func() {
-			for _, v := range videos {
-				a.biliSongCard(c, v)
-			}
+			a.section(c, a.biliSectionTitle())
+			ui.Grid(c).Columns(a.columns(c, 220)).GapX(20).GapY(24).Children(func() {
+				for _, v := range videos {
+					a.biliSongCard(c, v)
+				}
+			})
 		})
 	})
 }
@@ -377,8 +393,19 @@ func (a *app) biliFollowStrip(c *ui.Context) {
 					})
 					if face.Hovered() {
 						off := ui.ButtonBase(c.Key("bili-off")).Absolute().Top(0).Right(0).Size(20, 20).
-							Radius(radiusPill).Background(p.bg).Border(1, p.hairline).Center().
-							Label("取消关注 " + f.Name)
+							Radius(radiusPill).Border(1, p.hairline).Center().
+							Label("取消关注 " + f.Name).
+							Transition(ui.ElementTransition{
+								Animation: &ui.Snappy,
+								Colors:    true,
+								Enter:     &ui.Motion{Scale: 0.75},
+								Exit:      &ui.Motion{Scale: 0.8},
+							})
+						offBg := p.bg
+						if off.Hovered() {
+							offBg = p.hover.Over(p.bg)
+						}
+						off.Background(off.AnimateColor("bg", offBg, hoverFade))
 						off.Children(func() {
 							ui.Icon(c, iconX).Size(10, 10).TextColor(p.muted)
 						})
@@ -410,14 +437,16 @@ func (a *app) biliFollowCell(c *ui.Context, key, cellLabel, name, label string, 
 		cell.Label(cellLabel)
 	}
 	cell.Children(func() {
-		face := ui.ButtonBase(c.Key("bili-face")).Size(56, 56).Radius(radiusPill).Padding(2).Center().
-			Background(idle).Label(label)
+		face := ui.ButtonBase(c.Key("bili-face")).Size(56, 56).Radius(radiusPill).Padding(2).Center().Label(label)
+		bg, ring := idle, p.hairline.Alpha(0)
 		switch {
 		case on:
-			face.Border(2, p.accent).Background(lit)
+			bg, ring = lit, p.accent
 		case face.Hovered():
-			face.Border(2, p.hairline)
+			ring = p.hairline
 		}
+		face.Background(face.AnimateColor("bg", bg, hoverFade)).
+			Border(2, face.AnimateColor("ring", ring, hoverFade))
 		face.Children(func() { inside(c, face) })
 		if face.Clicked() {
 			pick()
@@ -426,8 +455,9 @@ func (a *app) biliFollowCell(c *ui.Context, key, cellLabel, name, label string, 
 		if on {
 			ink = p.text
 		}
-		text := ui.Text(c, name).FontSize(12).TextColor(ink).SingleLine().
+		text := ui.Text(c.Key("name"), name).FontSize(12).SingleLine().
 			TextAlign(ui.Center).AlignSelf(ui.Stretch)
+		text.TextColor(text.AnimateColor("ink", ink, hoverFade))
 		if on || bold {
 			text.FontWeight(500)
 		}

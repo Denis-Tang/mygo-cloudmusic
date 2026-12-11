@@ -114,7 +114,13 @@ func (a *app) actionPopover(c *ui.Context, anchor ui.Element, open *bool, items 
 	ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
 		panel.Width(280).Padding(5).Radius(radiusCard).Background(pop.fill).Border(0.5, pop.edge).
 			Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).TextColor(p.text).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: -4}, Exit: &ui.Motion{Scale: 0.98}})
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Scale: 0.96},
+				Exit:      &ui.Motion{Scale: 0.98, Y: -4},
+			})
+		slideEnter(panel, -4, ui.Snappy)
 		ui.Scroll(c).MaxHeight(min(520, h-48)).Role(ui.RoleMenu).Label("操作菜单").FocusGroup(ui.Vertical).Children(items)
 	})
 }

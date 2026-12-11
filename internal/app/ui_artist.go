@@ -47,10 +47,12 @@ func (a *app) artistLinks(c *ui.Context, tr *netease.Track, color, hover ui.Colo
 
 // link is text in a RichText that opens a page.
 func (a *app) link(c *ui.Context, text string, color, hover ui.Color, r route) {
-	link := ui.Link(c, text, "").TextColor(color)
+	link := ui.Link(c, text, "")
+	fg := color
 	if link.Hovered() {
-		link.TextColor(hover)
+		fg = hover
 	}
+	link.TextColor(link.AnimateColor("fg", fg, hoverFade))
 	// Once built: a song's row is in a list, which a new page resets.
 	link.OnClick(func() { a.openPage(r) })
 }
@@ -270,49 +272,39 @@ func (a *app) artistPage(c *ui.Context) {
 		a.trackSkeleton(c, s, true, func(c *ui.Context) { a.artistHeaderSkeleton(c, s) })
 		return
 	}
-	header := func(c *ui.Context) { a.artistHeader(c, d) }
-	switch a.artistTab {
-	case artistAlbums:
-		a.scrollPage(c, func() {
-			header(c)
-			pane(c, a.artistTab, func() {
+	// Keep all four tabs inside one scrollPage so artistHeader's segmented
+	// control preserves its sliding capsule spring and every tab body uses pane.
+	a.scrollPage(c, func() {
+		a.artistHeader(c, d)
+		pane(c, a.artistTab, func() {
+			switch a.artistTab {
+			case artistAlbums:
 				a.albumGrid(c, d.albums)
 				a.pageFoot(c, &d.albumsPage, func() { a.loadAlbums(id) })
 				if d.albumsPage.loaded && len(d.albums) == 0 {
 					a.empty(c, "暂无专辑")
 				}
-			})
-		})
-		return
-	case artistEvents:
-		a.scrollPage(c, func() {
-			header(c)
-			pane(c, a.artistTab, func() { a.artistEvents(c, d) })
-		})
-		return
-	}
-	songs := d.profile.Songs
-	if a.artistTab == artistLatest {
-		switch {
-		case d.latest != nil:
-			songs = d.latest
-		case d.latestLoading:
-			a.trackSkeleton(c, a.pageShimmer(c), true, header)
-			return
-		default:
-			songs = nil
-			header = func(c *ui.Context) {
-				a.artistHeader(c, d)
-				ui.Column(c).Padding(40, 0).Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, d.latestErr).TextColor(a.pal.muted).FontSize(16)
-					if ui.Button(c.Key("retry"), "重试").Clicked() {
-						a.loadLatest(d.profile.ID)
-					}
-				})
+			case artistEvents:
+				a.artistEvents(c, d)
+			case artistLatest:
+				switch {
+				case d.latest != nil:
+					a.trackListInline(c, d.latest, true)
+				case d.latestLoading:
+					a.trackSkeletonInline(c, a.pageShimmer(c), true)
+				default:
+					ui.Column(c).Padding(40, 0).Gap(12).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, d.latestErr).TextColor(a.pal.muted).FontSize(16)
+						if ui.Button(c.Key("retry"), "重试").Clicked() {
+							a.loadLatest(d.profile.ID)
+						}
+					})
+				}
+			default:
+				a.trackListInline(c, d.profile.Songs, true)
 			}
-		}
-	}
-	a.trackRows(c, songs, true, header)
+		})
+	})
 }
 
 // scrollPage scrolls a page of cards and rows, inset as the pages of cards

@@ -447,7 +447,12 @@ func (a *app) infoColumn(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 
 	col := ui.Column(c.Key("np-info")).Absolute().Left(left).Right(right).Bottom(bottom).
 		AlignItems(ui.Center).Gap(6)
-	col.Transition(ui.ElementTransition{Animation: &npSink, Position: true})
+	col.Transition(ui.ElementTransition{
+		Animation: &npSink,
+		Position:  true,
+		Enter:     &ui.Motion{Y: 10},
+		Exit:      &ui.Motion{Y: 8},
+	})
 	col.Children(func() {
 		if r := a.pl.Radio(); r != "" {
 			a.radioChip(c, r, pal.ink)
@@ -529,7 +534,13 @@ func (a *app) reading(c *ui.Context, tr *netease.Track, tint ui.Color, lyricsTon
 		avail := max(w-minLeft-edge, 360)
 		colW := min(avail, 580)
 		right := max(edge, (w-minLeft-colW)/2)
-		panel.Absolute().Top(topBar(c) + 8).Bottom(playerBarHeight + 24).Right(right).Width(colW)
+		panel.Absolute().Top(topBar(c) + 8).Bottom(playerBarHeight + 24).Right(right).Width(colW).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{X: 20},
+				Exit:      &ui.Motion{X: 16},
+			})
 	} else {
 		// Compact panel has its own dark translucent backing, so text stays light.
 		pal = npTextStyle(tint, regionTone{luma: 0.1})
@@ -537,7 +548,14 @@ func (a *app) reading(c *ui.Context, tr *netease.Track, tint ui.Color, lyricsTon
 		side := max(edge, (w-panelW)/2)
 		panel.Absolute().Top(topBar(c) + 10).Bottom(playerBarHeight + 20).Left(side).Right(side)
 		panel.Radius(radiusPanel).Background(ui.RGBA(14, 14, 16, 0.84)).Border(1, white.Alpha(0.1)).
-			Shadow(0, 24, 60, -20, ui.RGBA(0, 0, 0, 0.5)).Padding(16, 20)
+			Shadow(0, 24, 60, -20, ui.RGBA(0, 0, 0, 0.5)).Padding(16, 20).
+			TransformOrigin(0.5, 0.5).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Y: 14, Scale: 0.96},
+				Exit:      &ui.Motion{Y: 10, Scale: 0.98},
+			})
 	}
 	panel.AlignItems(ui.Stretch)
 	pal = animateTextColors(panel, "lyrics", pal)
@@ -559,9 +577,23 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 	wide := w >= 1000
 	panel := ui.Column(c.Key("drawer"))
 	if wide {
-		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Right(28).Grow(0).Width(min(420, max(360, w*0.3)))
+		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Right(28).Grow(0).Width(min(420, max(360, w*0.3))).
+			TransformOrigin(1, 0.5).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{X: 24, Scale: 0.98},
+				Exit:      &ui.Motion{X: 18, Scale: 0.98},
+			})
 	} else {
-		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Left(28).Right(28)
+		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Left(28).Right(28).
+			TransformOrigin(0.5, 1).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Y: 16, Scale: 0.96},
+				Exit:      &ui.Motion{Y: 12, Scale: 0.98},
+			})
 	}
 	title := "节目简介"
 	if a.npPane == paneCaptions {
@@ -582,7 +614,7 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 			}
 		})
 		// Its body, which keeps its scroll of itself.
-		ui.Box(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
+		ui.Box(c.Key(a.npPane)).Grow(1).AlignItems(ui.Stretch).Transition(paneMotion).Children(func() {
 			switch a.npPane {
 			case paneProgram:
 				a.programPane(c, tr)
@@ -758,6 +790,11 @@ func (a *app) drawerList(c *ui.Context, title string, icon *ui.SVG, collapsed *b
 			bg = white.Alpha(0.08)
 		}
 		head.Background(head.AnimateColor("bg", bg, hoverFade))
+		deg := float32(90)
+		if *collapsed {
+			deg = 0
+		}
+		rot := head.AnimateTo("chevron", deg, ui.Snappy)
 		head.Children(func() {
 			ui.Icon(c, icon).Size(18, 18)
 			ui.Text(c, title).FontSize(20).FontWeight(700).Grow(1).SingleLine()
@@ -769,19 +806,21 @@ func (a *app) drawerList(c *ui.Context, title string, icon *ui.SVG, collapsed *b
 				}
 				rollCount(c, roll, n, text, white.Alpha(0.82))
 			}
-			arrow := iconDown
-			if *collapsed {
-				arrow = iconForward
-			}
-			ui.Icon(c, arrow).Size(18, 18)
+			ui.Icon(c.Key("arrow"), iconForward).Size(18, 18).Rotate(rot)
 		})
 		if *collapsed {
 			return
 		}
 		// Its rows are laid out one under the other, and stretched across
 		// the list: a row of its own width would take only its words.
-		ui.Scroll(c).Grow(1).MinHeight(0).TrackScroll(scroll).Padding(0, 2, 6, 2).Width(npDrawerW - 2*16 - 6).
-			AlignItems(ui.Stretch).Children(func() {
+		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).TrackScroll(scroll).Padding(0, 2, 6, 2).Width(npDrawerW - 2*16 - 6).
+			AlignItems(ui.Stretch).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Collapse: true},
+				Exit:      &ui.Motion{Collapse: true},
+			}).Children(func() {
 			ui.Column(c).AlignItems(ui.Stretch).Children(rows)
 		})
 	})

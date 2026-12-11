@@ -427,12 +427,13 @@ func (a *app) navItemBadge(c *ui.Context, icon *ui.SVG, label string, r route, c
 	if selected {
 		color = p.accent
 	}
+	ink := b.AnimateColor("ink", color, ui.Animation{Duration: 120 * time.Millisecond})
 	b.Children(func() {
-		ui.Icon(c, icon).Size(21, 21).TextColor(color)
+		ui.Icon(c, icon).Size(21, 21).TextColor(ink)
 		// The words take what the row has left, rather than just the width
 		// they measure: at some display scales the letters drawn are a
 		// little wider than measured, and the last would be cut.
-		ui.Text(c, label).FontSize(sideFont(13)).TextColor(color).Grow(1).Shrink(1).MinWidth(0).SingleLine()
+		ui.Text(c, label).FontSize(sideFont(13)).TextColor(ink).Grow(1).Shrink(1).MinWidth(0).SingleLine()
 		if count > 0 {
 			ui.Box(c).Height(18).MinWidth(18).Padding(0, 5).Radius(radiusPill).Background(p.accent).Center().Children(func() {
 				ui.Text(c, fmt.Sprint(count)).FontSize(sideFont(9.5)).FontWeight(600).TextColor(p.onAccent).FontFeatures("tnum")
@@ -651,16 +652,35 @@ func (a *app) pageTop(c *ui.Context) {
 		if !a.settings.Sidebar {
 			left = sidebarLogoLeft + sidebarLogoWidth + sidebarLogoGap // the same gap after the logo as the search field
 		}
-		ui.Row(c).Absolute().Top(sidebarPad).Left(left).Height(topBarHeight).AlignItems(ui.Center).Gap(2).Children(func() {
+		ui.Row(c.Key("nav-history")).Absolute().Top(sidebarPad).Left(left).Height(topBarHeight).AlignItems(ui.Center).Gap(2).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{X: -6, Scale: 0.92},
+				Exit:      &ui.Motion{X: -4, Scale: 0.94},
+			}).Children(func() {
 			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, "返回").Disabled(len(a.history) == 0)
+			backAlpha := float32(1)
 			if len(a.history) == 0 {
-				back.Opacity(0.35)
+				backAlpha = 0.35
+			}
+			if op := back.AnimateTo("disabled-opacity", backAlpha, ui.Animation{Duration: 150 * time.Millisecond}); op < 1 {
+				back.Opacity(op)
 			}
 			if back.Clicked() {
 				a.back()
 			}
-			if len(a.forward) > 0 && iconButton(c.Key("forward"), iconForward, 18, a.pal.muted, "前进").Clicked() {
-				a.goForward()
+			if len(a.forward) > 0 {
+				fwd := iconButton(c.Key("forward"), iconForward, 18, a.pal.muted, "前进").
+					Transition(ui.ElementTransition{
+						Animation: &ui.Snappy,
+						Colors:    true,
+						Enter:     &ui.Motion{X: -6, Scale: 0.9},
+						Exit:      &ui.Motion{X: -4, Scale: 0.92},
+					})
+				if fwd.Clicked() {
+					a.goForward()
+				}
 			}
 		})
 	}
@@ -674,38 +694,44 @@ func (a *app) content(c *ui.Context) {
 	}
 	// Pages mark where their content is, as they scroll.
 	a.underTop = false
-	switch a.route.page {
-	case pageHome:
-		a.homePage(c)
-	case pageDaily:
-		a.dailyPage(c)
-	case pageCharts:
-		a.chartsPage(c)
-	case pagePlaylist:
-		a.playlistPage(c)
-	case pageSearch:
-		a.searchPage(c)
-	case pageFM:
-		a.fmPage(c)
-	case pageArtist:
-		a.artistPage(c)
-	case pageAlbum:
-		a.albumPage(c)
-	case pageCollected:
-		a.collectedPage(c)
-	case pageUser:
-		a.userPage(c)
-	case pagePodcast:
-		a.podcastPage(c)
-	case pagePodcasts:
-		a.podcastsPage(c)
-	case pageLocal:
-		a.localPage(c)
-	case pageBili:
-		a.biliPage(c)
-	case pageBiliPlaylist:
-		a.biliPlaylistPage(c)
-	}
+	ui.Column(c.Key(keyOf(a.route))).Fill().Grow(1).MinHeight(0).Transition(ui.ElementTransition{
+		Duration: 180 * time.Millisecond,
+		Colors:   true,
+		Enter:    &ui.Motion{Y: 6},
+	}).Children(func() {
+		switch a.route.page {
+		case pageHome:
+			a.homePage(c)
+		case pageDaily:
+			a.dailyPage(c)
+		case pageCharts:
+			a.chartsPage(c)
+		case pagePlaylist:
+			a.playlistPage(c)
+		case pageSearch:
+			a.searchPage(c)
+		case pageFM:
+			a.fmPage(c)
+		case pageArtist:
+			a.artistPage(c)
+		case pageAlbum:
+			a.albumPage(c)
+		case pageCollected:
+			a.collectedPage(c)
+		case pageUser:
+			a.userPage(c)
+		case pagePodcast:
+			a.podcastPage(c)
+		case pagePodcasts:
+			a.podcastsPage(c)
+		case pageLocal:
+			a.localPage(c)
+		case pageBili:
+			a.biliPage(c)
+		case pageBiliPlaylist:
+			a.biliPlaylistPage(c)
+		}
+	})
 }
 
 // centered shows a message, with a retry button if retry is set: what a
@@ -873,22 +899,40 @@ func (a *app) mineSidebar(c *ui.Context) {
 	ui.Row(c.Key("我的歌单")).Width(a.sidebarRowWidth()).Height(30).PaddingX(12).AlignItems(ui.Center).Margin(12, 0, 14, 0).Children(func() {
 		a.mineSourceSwitch(c)
 	})
-	if a.mineSrc == mineBili {
-		kept := a.biliKept()
-		a.sideGroup(c, "哔哩哔哩歌单", &a.biliPLCollapsed, func() { a.openBiliNew() })
-		if !a.biliPLCollapsed {
-			a.biliPlaylistRows(c, kept)
+	ui.Column(c.Key(a.mineSrc)).Gap(4).Transition(ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Colors:    true,
+		Enter:     &ui.Motion{Y: 6},
+		Exit:      &ui.Motion{Y: -4},
+	}).Children(func() {
+		if a.mineSrc == mineBili {
+			kept := a.biliKept()
+			a.sideGroup(c, "哔哩哔哩歌单", &a.biliPLCollapsed, func() { a.openBiliNew() })
+			if !a.biliPLCollapsed {
+				a.sideGroupBody(c, "bili-pl-rows", func() { a.biliPlaylistRows(c, kept) })
+			}
+			return
 		}
-		return
-	}
-	a.sideGroup(c, "创建的歌单", &a.mineListCollapsed, func() { a.newPlaylist(nil) })
-	if !a.mineListCollapsed {
-		a.playlistRows(c, a.mine, true)
-	}
-	a.sideGroup(c, "收藏的歌单", &a.savedCollapsed, nil)
-	if !a.savedCollapsed {
-		a.playlistRows(c, a.saved, false)
-	}
+		a.sideGroup(c, "创建的歌单", &a.mineListCollapsed, func() { a.newPlaylist(nil) })
+		if !a.mineListCollapsed {
+			a.sideGroupBody(c, "mine-pl-rows", func() { a.playlistRows(c, a.mine, true) })
+		}
+		a.sideGroup(c, "收藏的歌单", &a.savedCollapsed, nil)
+		if !a.savedCollapsed {
+			a.sideGroupBody(c, "saved-pl-rows", func() { a.playlistRows(c, a.saved, false) })
+		}
+	})
+}
+
+// sideGroupBody wraps the playlist rows under a collapsible sidebar group so
+// expanding and folding glide smoothly along height while keeping rowPitch.
+func (a *app) sideGroupBody(c *ui.Context, key string, fn func()) {
+	ui.Column(c.Key(key)).Gap(4).Transition(ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Colors:    true,
+		Enter:     &ui.Motion{Collapse: true},
+		Exit:      &ui.Motion{Collapse: true},
+	}).Children(fn)
 }
 
 // mineSourceSwitch is the full-width text switch between NetEase and Bilibili
@@ -935,7 +979,8 @@ func (a *app) mineSourceSwitch(c *ui.Context) {
 // that folds it, with a way to make one beside it.
 func (a *app) sideGroup(c *ui.Context, title string, collapsed *bool, plus func()) {
 	p := a.pal
-	row := ui.Row(c.Key(title)).Width(a.sidebarRowWidth()).AlignItems(ui.Center).Margin(8, 0, 2, 0)
+	row := ui.Row(c.Key(title)).Width(a.sidebarRowWidth()).AlignItems(ui.Center).Margin(8, 0, 2, 0).
+		Transition(ui.ElementTransition{Animation: &ui.Snappy, Position: true})
 	if plus != nil {
 		row.Gap(4)
 	}
@@ -951,13 +996,14 @@ func (a *app) sideGroup(c *ui.Context, title string, collapsed *bool, plus func(
 			hb = p.hover
 		}
 		b.Background(b.AnimateColor("bg", hb, ui.Animation{Duration: 120 * time.Millisecond}))
+		deg := float32(90)
+		if *collapsed {
+			deg = 0
+		}
+		rot := b.AnimateTo("chevron", deg, ui.Snappy)
 		b.Children(func() {
 			ui.Text(c, title).FontSize(sideFont(11.5)).TextColor(p.faint).Grow(1).SingleLine()
-			arrow := iconDown
-			if *collapsed {
-				arrow = iconForward
-			}
-			ui.Icon(c, arrow).Size(15, 15).TextColor(p.faint)
+			ui.Icon(c.Key("arrow"), iconForward).Size(15, 15).TextColor(p.faint).Rotate(rot)
 		})
 		if plus != nil {
 			if iconButton(c.Key("new"), iconPlus, 15, p.faint, "新建歌单").Size(28, 28).Radius(radiusTile).Clicked() {

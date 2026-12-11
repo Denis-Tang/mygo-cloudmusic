@@ -121,27 +121,27 @@ func (a *app) clearSearchHistory() {
 
 func (a *app) searchPage(c *ui.Context) {
 	r := a.route
-	if r.kind == 0 {
-		a.searchOverview(c)
-		return
-	}
-	d := a.searches[r]
-	header := func(c *ui.Context) { a.searchHeader(c) }
-	more := func() { a.moreResults(r, d) }
-	if r.kind == netease.SearchSongs {
-		if !d.page.loaded && d.page.loading {
-			a.trackSkeleton(c, a.pageShimmer(c), true, header)
-			return
-		}
-		a.trackRows(c, d.res.Songs, true, header, func(c *ui.Context) {
-			a.pageFoot(c, &d.page, more)
-			a.searchEmpty(c, d)
-		})
-		return
-	}
+	// Keep every category tab inside one scrollPage so searchHeader's segmented
+	// control preserves its sliding capsule spring and every tab body uses pane.
 	a.scrollPage(c, func() {
-		header(c)
+		a.searchHeader(c)
 		pane(c, r.kind, func() {
+			if r.kind == 0 {
+				a.searchOverviewBody(c)
+				return
+			}
+			d := a.searches[r]
+			more := func() { a.moreResults(r, d) }
+			if r.kind == netease.SearchSongs {
+				if !d.page.loaded && d.page.loading {
+					a.trackSkeletonInline(c, a.pageShimmer(c), true)
+					return
+				}
+				a.trackListInline(c, d.res.Songs, true)
+				a.pageFoot(c, &d.page, more)
+				a.searchEmpty(c, d)
+				return
+			}
 			res := &d.res
 			switch r.kind {
 			case netease.SearchArtists:
@@ -212,11 +212,9 @@ func (a *app) artistCard(c *ui.Context, ar *netease.ArtistProfile) {
 			photo = ar.PicURL
 		}
 		art := ui.Box(c).AspectRatio(1).Radius(radiusPill)
-		if hovered {
-			art.Shadow(0, 12, 28, -6, p.cardShade)
-		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
-		}
+		shadow := art.AnimateTo("shadow", b2f(hovered), ui.Snappy)
+		art.Shadow(0, 2+10*shadow, 8+20*shadow, -2-4*shadow, p.cardShade)
+		art.AnimatePose(ui.Pose{Y: -3 * b2f(hovered)}, ui.Snappy)
 		art.Children(func() { a.coverFill(c, photo, 400, radiusPill) })
 		ui.Text(c, ar.Name).FontSize(15).SingleLine().AlignSelf(ui.Center)
 	})
@@ -225,91 +223,95 @@ func (a *app) artistCard(c *ui.Context, ar *netease.ArtistProfile) {
 	}
 }
 
-// searchOverview shares loaded result pages with the category tabs.
-func (a *app) searchOverview(c *ui.Context) {
+// searchOverviewBody shares loaded result pages with the category tabs.
+func (a *app) searchOverviewBody(c *ui.Context) {
 	r := a.route
 	result := func(kind netease.SearchType) *searchData {
 		r.kind = kind
 		return a.searches[r]
 	}
-	a.scrollPage(c, func() {
-		a.searchHeader(c)
-		albums := result(netease.SearchAlbums)
-		if len(albums.res.Albums) > 0 {
-			al := &albums.res.Albums[0]
-			match := ui.ButtonBase(c.Key("match-album")).Padding(8).Gap(16).Radius(radiusRow).
-				AlignItems(ui.Center).Label("专辑：" + al.Name)
-			if match.Hovered() {
-				match.Background(a.pal.hover)
-			}
-			match.Children(func() {
-				a.cover(c, al.PicURL, 180, 72, radiusTile)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-					ui.Text(c, al.Name).FontSize(20).FontWeight(700).MaxLines(2)
-					ui.Text(c, al.ArtistNames()).FontSize(15).TextColor(a.pal.faint).SingleLine()
-				})
+	albums := result(netease.SearchAlbums)
+	if len(albums.res.Albums) > 0 {
+		al := &albums.res.Albums[0]
+		match := ui.ButtonBase(c.Key("match-album")).Padding(8).Gap(16).Radius(radiusRow).
+			AlignItems(ui.Center).Label("专辑：" + al.Name)
+		bg := ui.Transparent
+		if match.Hovered() {
+			bg = a.pal.hover
+		}
+		match.Background(match.AnimateColor("bg", bg, hoverFade))
+		match.Children(func() {
+			a.cover(c, al.PicURL, 180, 72, radiusTile)
+			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
+				ui.Text(c, al.Name).FontSize(20).FontWeight(700).MaxLines(2)
+				ui.Text(c, al.ArtistNames()).FontSize(15).TextColor(a.pal.faint).SingleLine()
 			})
-			if match.Clicked() {
-				a.openPage(route{page: pageAlbum, id: al.ID})
+		})
+		if match.Clicked() {
+			a.openPage(route{page: pageAlbum, id: al.ID})
+		}
+	}
+	for _, kind := range searchKinds[1:5] {
+		d := result(kind.kind)
+		ui.Column(c.Key(kind.kind)).Children(func() {
+			if !d.page.loaded && d.page.loading {
+				a.section(c, kind.label)
+				a.playlistCardsSkeleton(c, a.pageShimmer(c), 2, 156, false)
+				return
 			}
-		}
-		for _, kind := range searchKinds[1:5] {
-			d := result(kind.kind)
-			ui.Column(c.Key(kind.kind)).Children(func() {
-				if !d.page.loaded && d.page.loading {
-					a.section(c, kind.label)
-					a.playlistCardsSkeleton(c, a.pageShimmer(c), 2, 156, false)
-					return
-				}
-				if d.page.err != "" {
-					a.section(c, kind.label)
-					r := a.route
-					r.kind = kind.kind
-					a.pageFoot(c, &d.page, func() { a.moreResults(r, d) })
-					return
-				}
-				if d.res.Len() == 0 {
-					return
-				}
-				more := ui.ButtonBase(c.Key("more")).AlignSelf(ui.Start).Justify(ui.Start).Margin(32, 0, 12, 0).Gap(6).AlignItems(ui.Center).Label("更多" + kind.label)
-				more.Children(func() {
-					ui.Text(c, kind.label).FontSize(sectionAt).FontWeight(700)
-					ui.Icon(c, iconForward).Size(18, 18).TextColor(a.pal.muted)
-				})
-				if more.Clicked() {
-					r := a.route
-					r.kind = kind.kind
-					a.show(r)
-				}
-				switch kind.kind {
-				case netease.SearchSongs:
-					songs := d.res.Songs[:min(6, len(d.res.Songs))]
-					ui.Grid(c).Columns(2).GapX(20).GapY(8).Children(func() {
-						for i := range songs {
-							a.searchSong(c.Key(songs[i].ID), songs, i)
-						}
-					})
-				case netease.SearchPlaylists:
-					ui.Grid(c).Columns(a.columns(c, 168)).GapX(20).GapY(24).Children(func() {
-						for i := range min(len(d.res.Playlists), a.columns(c, 168)) {
-							a.playlistCard(c.Key(d.res.Playlists[i].ID), &d.res.Playlists[i])
-						}
-					})
-				case netease.SearchAlbums:
-					a.albumGrid(c, d.res.Albums[:min(len(d.res.Albums), a.columns(c, 156))])
-				case netease.SearchArtists:
-					ui.Grid(c).Columns(a.columns(c, 132)).GapX(20).GapY(24).Children(func() {
-						for i := range min(len(d.res.Artists), a.columns(c, 132)) {
-							a.artistCard(c.Key(d.res.Artists[i].ID), &d.res.Artists[i])
-						}
-					})
-				}
+			if d.page.err != "" {
+				a.section(c, kind.label)
+				r := a.route
+				r.kind = kind.kind
+				a.pageFoot(c, &d.page, func() { a.moreResults(r, d) })
+				return
+			}
+			if d.res.Len() == 0 {
+				return
+			}
+			more := ui.ButtonBase(c.Key("more")).AlignSelf(ui.Start).Justify(ui.Start).Margin(32, 0, 12, 0).Gap(6).AlignItems(ui.Center).Label("更多" + kind.label)
+			arrowFg := a.pal.muted
+			if more.Hovered() {
+				arrowFg = a.pal.text
+			}
+			arrowColor := more.AnimateColor("arrow", arrowFg, hoverFade)
+			more.Children(func() {
+				ui.Text(c, kind.label).FontSize(sectionAt).FontWeight(700)
+				ui.Icon(c, iconForward).Size(18, 18).TextColor(arrowColor)
 			})
-		}
-		if songs, lists, artists := result(netease.SearchSongs), result(netease.SearchPlaylists), result(netease.SearchArtists); songs.page.loaded && lists.page.loaded && albums.page.loaded && artists.page.loaded && songs.res.Len()+lists.res.Len()+albums.res.Len()+artists.res.Len() == 0 {
-			a.empty(c, "没有找到相关结果")
-		}
-	})
+			if more.Clicked() {
+				r := a.route
+				r.kind = kind.kind
+				a.show(r)
+			}
+			switch kind.kind {
+			case netease.SearchSongs:
+				songs := d.res.Songs[:min(6, len(d.res.Songs))]
+				ui.Grid(c).Columns(2).GapX(20).GapY(8).Children(func() {
+					for i := range songs {
+						a.searchSong(c.Key(songs[i].ID), songs, i)
+					}
+				})
+			case netease.SearchPlaylists:
+				ui.Grid(c).Columns(a.columns(c, 168)).GapX(20).GapY(24).Children(func() {
+					for i := range min(len(d.res.Playlists), a.columns(c, 168)) {
+						a.playlistCard(c.Key(d.res.Playlists[i].ID), &d.res.Playlists[i])
+					}
+				})
+			case netease.SearchAlbums:
+				a.albumGrid(c, d.res.Albums[:min(len(d.res.Albums), a.columns(c, 156))])
+			case netease.SearchArtists:
+				ui.Grid(c).Columns(a.columns(c, 132)).GapX(20).GapY(24).Children(func() {
+					for i := range min(len(d.res.Artists), a.columns(c, 132)) {
+						a.artistCard(c.Key(d.res.Artists[i].ID), &d.res.Artists[i])
+					}
+				})
+			}
+		})
+	}
+	if songs, lists, artists := result(netease.SearchSongs), result(netease.SearchPlaylists), result(netease.SearchArtists); songs.page.loaded && lists.page.loaded && albums.page.loaded && artists.page.loaded && songs.res.Len()+lists.res.Len()+albums.res.Len()+artists.res.Len() == 0 {
+		a.empty(c, "没有找到相关结果")
+	}
 }
 
 // searchSong plays a related result and keeps its artist links and song menu.
@@ -317,9 +319,11 @@ func (a *app) searchSong(c *ui.Context, songs []netease.Track, i int) {
 	tr := &songs[i]
 	row := ui.ButtonBase(c).Height(64).Padding(8).Gap(12).Radius(radiusRow).
 		AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+	bg := ui.Transparent
 	if row.Hovered() {
-		row.Background(a.pal.hover)
+		bg = a.pal.hover
 	}
+	row.Background(row.AnimateColor("bg", bg, hoverFade))
 	if !tr.Playable() {
 		row.Opacity(0.42)
 	}

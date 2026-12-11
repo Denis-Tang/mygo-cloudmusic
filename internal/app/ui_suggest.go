@@ -130,11 +130,15 @@ func (a *app) searchField(c *ui.Context) {
 	row := ui.Row(c).Height(topBarHeight).AlignItems(ui.Center).Margin(0, 10, 16, 0)
 	row.Children(func() {
 		ui.Box(c).Width(sidebarLogoLeft - sidebarPad + sidebarLogoWidth + sidebarLogoGap) // the logo is anchored to the window, over this space
-		field := ui.Row(c).Height(topBarHeight).PaddingX(12).Gap(8).Radius(radiusField).AlignItems(ui.Center).Grow(1)
+		field := ui.Row(c.Key("search-field")).Height(topBarHeight).PaddingX(12).Gap(8).Radius(radiusField).AlignItems(ui.Center).Grow(1)
+		fbg, fborder, fring := p.hover, p.hairline, p.accent.Alpha(0)
 		if c.Focused(a.searchBox) {
-			field.Background(p.bg).Shadow(0, 0, 0, 3, p.accent.Alpha(0.25)).Border(1, p.accent.Alpha(0.6))
-		} else {
-			field.Background(p.hover).Border(1, p.hairline)
+			fbg, fborder, fring = p.bg, p.accent.Alpha(0.6), p.accent.Alpha(0.25)
+		}
+		focusAnim := ui.Animation{Duration: 180 * time.Millisecond}
+		field.Background(field.AnimateColor("bg", fbg, focusAnim)).Border(1, field.AnimateColor("border", fborder, focusAnim))
+		if sh := field.AnimateColor("ring", fring, focusAnim); sh.A > 0 {
+			field.Shadow(0, 0, 0, 3, sh)
 		}
 		field.Children(func() {
 			ui.Icon(c, iconSearch).Size(17, 17).TextColor(p.muted)
@@ -154,16 +158,19 @@ func (a *app) searchField(c *ui.Context) {
 				cb.SetOpen(false)
 			}
 			cb.Popup(func(panel ui.Element) {
+				popAnim := ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.04}}
 				panel.AttachTo(field, ui.AnchorBottomStart, ui.AnchorTopStart).
 					Width(430).Padding(7).Margin(9, 0, 0, 0).Radius(radiusCard).
 					Background(p.bg).Border(1, p.hairline).
 					Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).
 					TransformOrigin(0, 0).
 					Transition(ui.ElementTransition{
-						Animation: &ui.Animation{Spring: ui.SpringOptions{Duration: 340 * time.Millisecond, Bounce: 0.04}},
-						Enter:     &ui.Motion{Y: -8, Scale: 0.97},
+						Animation: &popAnim,
+						Colors:    true,
+						Enter:     &ui.Motion{Scale: 0.97},
 						Exit:      &ui.Motion{Y: -4, Scale: 0.98},
 					})
+				slideEnter(panel, -8, popAnim)
 				option := func(key, label string) ui.Element {
 					row := cb.Item(key).MinHeight(44).Padding(7, 11).Gap(11).Radius(radiusRow - 2).AlignItems(ui.Center).Label(label)
 					rg := ui.Transparent

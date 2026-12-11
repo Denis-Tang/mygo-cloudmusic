@@ -132,10 +132,9 @@ func (a *app) albumCard(c *ui.Context, al *netease.AlbumProfile) {
 		lift := ui.Pose{}
 		if hovered {
 			lift = ui.Pose{Y: -3}
-			art.Shadow(0, 12, 28, -6, p.cardShade)
-		} else {
-			art.Shadow(0, 2, 8, -2, p.cardShade)
 		}
+		shadow := art.AnimateTo("shadow", b2f(hovered), ui.Snappy)
+		art.Shadow(0, 2+10*shadow, 8+20*shadow, -2-4*shadow, p.cardShade)
 		art.AnimatePose(lift, ui.Snappy)
 		art.Children(func() { a.coverFill(c, al.PicURL, 400, radiusCover) })
 		ui.Text(c, al.Name).FontSize(15).MaxLines(2).LineHeight(1.35)
