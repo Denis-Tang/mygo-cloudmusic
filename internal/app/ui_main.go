@@ -935,7 +935,11 @@ func (a *app) mineSourceSwitch(c *ui.Context) {
 // that folds it, with a way to make one beside it.
 func (a *app) sideGroup(c *ui.Context, title string, collapsed *bool, plus func()) {
 	p := a.pal
-	ui.Row(c.Key(title)).Width(a.sidebarRowWidth()).AlignItems(ui.Center).Margin(8, 0, 2, 0).Gap(4).Children(func() {
+	row := ui.Row(c.Key(title)).Width(a.sidebarRowWidth()).AlignItems(ui.Center).Margin(8, 0, 2, 0)
+	if plus != nil {
+		row.Gap(4)
+	}
+	row.Children(func() {
 		b := ui.ButtonBase(c.Key("toggle")).Grow(1).Height(32).PaddingX(12).Gap(6).Radius(radiusRow).
 			AlignItems(ui.Center).Justify(ui.Start).Role(ui.RoleDisclosure).Label(title)
 		if b.Clicked() {
@@ -955,8 +959,16 @@ func (a *app) sideGroup(c *ui.Context, title string, collapsed *bool, plus func(
 			}
 			ui.Icon(c, arrow).Size(15, 15).TextColor(p.faint)
 		})
-		if plus != nil && iconButton(c.Key("new"), iconPlus, 15, p.faint, "新建歌单").Size(28, 28).Radius(radiusTile).Clicked() {
-			plus()
+		if plus != nil {
+			if iconButton(c.Key("new"), iconPlus, 15, p.faint, "新建歌单").Size(28, 28).Radius(radiusTile).Clicked() {
+				plus()
+			}
+		} else {
+			// Transparent click-absorbing gutter matching the 4px gap + 28px "+"
+			// button so clicks here toggle the section instead of dragging the window.
+			if ui.Box(c.Key("gutter")).Size(32, 32).Clicked() {
+				*collapsed = !*collapsed
+			}
 		}
 	})
 }

@@ -361,6 +361,41 @@ func TestSidebarDragResize(t *testing.T) {
 	}
 }
 
+// The "创建的歌单" and "收藏的歌单" disclosure buttons share the same width so
+// their right-side expand chevrons align vertically even though only the first
+// row has a "+" button beside it, and clicking the right gutter beside
+// "收藏的歌单" toggles the section instead of falling through to DragWindow.
+func TestSidebarGroupChevronsAligned(t *testing.T) {
+	a := editTestApp()
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+
+	mine, ok := tt.Find("创建的歌单")
+	if !ok {
+		t.Fatal("no 创建的歌单 heading")
+	}
+	saved, ok := tt.Find("收藏的歌单")
+	if !ok {
+		t.Fatal("no 收藏的歌单 heading")
+	}
+	if mine.X != saved.X || mine.W != saved.W {
+		t.Errorf("group headings misaligned: 创建的歌单=(x=%g,w=%g) 收藏的歌单=(x=%g,w=%g)", mine.X, mine.W, saved.X, saved.W)
+	}
+	// Clicking in the 32px right gutter next to "收藏的歌单" toggles it instead
+	// of falling through to the sidebar's DragWindow area.
+	gutterX, gutterY := saved.X+saved.W+16, saved.Y+saved.H/2
+	tt.ClickAt(gutterX, gutterY)
+	tt.Frame()
+	if !a.savedCollapsed {
+		t.Error("clicking the right gutter of 收藏的歌单 did not collapse the section")
+	}
+	tt.ClickAt(gutterX, gutterY)
+	tt.Frame()
+	if a.savedCollapsed {
+		t.Error("clicking the right gutter of 收藏的歌单 a second time did not expand the section")
+	}
+}
+
 // With NM_FRAMES set, saves sidebar renders in light and dark mode for visual
 // inspection of logo tint, top alignment, and the playlist source switch.
 func TestSidebarFrames(t *testing.T) {
