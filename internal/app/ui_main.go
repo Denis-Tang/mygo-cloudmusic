@@ -149,6 +149,9 @@ func (a *app) viewBody(c *ui.Context) {
 	npOpen, npSettled := a.npState(c)
 	root.Children(func() {
 		page := ui.Row(c.Key("page")).Fill().AlignItems(ui.Stretch)
+		if !c.Vibrancy() {
+			page.Background(p.bg)
+		}
 		sidebarTarget := float32(0)
 		if a.settings.Sidebar {
 			sidebarTarget = 1
@@ -180,9 +183,7 @@ func (a *app) viewBody(c *ui.Context) {
 			}
 			if curW > 0 {
 				slot := ui.Box(c.Key("sidebar-slot")).Width(curW).Shrink(0).Clip()
-				if !c.Vibrancy() {
-					slot.Background(p.sidebar)
-				}
+				a.attachSidebarSurface(slot, c)
 				slot.Children(func() {
 					// Keep the sidebar's inner layout anchored at Left(0) and
 					// full targetW while the slot narrows and fades so rows
@@ -196,12 +197,11 @@ func (a *app) viewBody(c *ui.Context) {
 			}
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
-			ui.Box(c.Key("main")).Grow(1).Background(p.bg).BorderWidth(0, 0, 0, func() float32 {
-				if curW > 0 {
-					return 1
-				}
-				return 0
-			}()).BorderColor(p.hairline).Children(func() {
+			mainBox := ui.Box(c.Key("main")).Grow(1)
+			if c.Vibrancy() {
+				mainBox.Background(p.bg)
+			}
+			mainBox.Children(func() {
 				a.content(c)
 				// The bars float over the page, which scrolls under them:
 				// positioned, they paint over it.
