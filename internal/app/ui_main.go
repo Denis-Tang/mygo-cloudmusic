@@ -464,25 +464,25 @@ func (a *app) windowControls(c *ui.Context) {
 			row.Cursor(ui.CursorNone)
 		}
 		row.Children(func() {
-			a.npWindowControl(c, "minimize", iconMin, "最小化", false, chrome, func() {
+			a.npWindowControl(c, "minimize", iconMin, "最小化", false, false, chrome, func() {
 				if a.win != nil {
 					a.win.Minimize()
 				}
 			})
 			if maximized {
-				a.npWindowControl(c, "restore", iconRestore, "还原", false, chrome, func() {
+				a.npWindowControl(c, "restore", iconRestore, "还原", false, true, chrome, func() {
 					if a.win != nil {
 						a.win.Restore()
 					}
 				})
 			} else {
-				a.npWindowControl(c, "maximize", iconMax, "最大化", false, chrome, func() {
+				a.npWindowControl(c, "maximize", iconMax, "最大化", false, true, chrome, func() {
 					if a.win != nil {
 						a.win.Maximize()
 					}
 				})
 			}
-			a.npWindowControl(c, "close", iconX, "关闭", true, chrome, func() {
+			a.npWindowControl(c, "close", iconX, "关闭", true, false, chrome, func() {
 				if a.win != nil {
 					a.win.Close()
 				}
@@ -491,25 +491,25 @@ func (a *app) windowControls(c *ui.Context) {
 		return
 	}
 	ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(buttonsHeight).AlignItems(ui.Center).Children(func() {
-		a.windowControl(c, "minimize", iconMin, "最小化", func() {
+		a.windowControl(c, "minimize", iconMin, "最小化", false, func() {
 			if a.win != nil {
 				a.win.Minimize()
 			}
 		})
 		if maximized {
-			a.windowControl(c, "restore", iconRestore, "还原", func() {
+			a.windowControl(c, "restore", iconRestore, "还原", true, func() {
 				if a.win != nil {
 					a.win.Restore()
 				}
 			})
 		} else {
-			a.windowControl(c, "maximize", iconMax, "最大化", func() {
+			a.windowControl(c, "maximize", iconMax, "最大化", true, func() {
 				if a.win != nil {
 					a.win.Maximize()
 				}
 			})
 		}
-		a.windowControl(c, "close", iconX, "关闭", func() {
+		a.windowControl(c, "close", iconX, "关闭", false, func() {
 			if a.win != nil {
 				a.win.Close()
 			}
@@ -520,9 +520,12 @@ func (a *app) windowControls(c *ui.Context) {
 // npWindowControl is one of the three adaptive window buttons over Now
 // Playing: light ink over dark backdrops, dark ink over bright/white covers,
 // with subtle hover/press feedback (and red fill for close).
-func (a *app) npWindowControl(c *ui.Context, key string, icon *ui.SVG, label string, danger bool, st npChromeColors, action func()) {
+func (a *app) npWindowControl(c *ui.Context, key string, icon *ui.SVG, label string, danger, maximize bool, st npChromeColors, action func()) {
 	b := ui.ButtonBase(c.Key(key)).Size(36, 36).Radius(radiusRow).
 		AlignItems(ui.Center).Justify(ui.Center).FocusRing(false).Label(label)
+	if maximize {
+		b.MaximizeButton()
+	}
 	styleNPChrome(b, st, danger)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(15, 15)
@@ -537,9 +540,12 @@ func (a *app) npWindowControl(c *ui.Context, key string, icon *ui.SVG, label str
 // page's color, as the official client's do: dark over a light page, where
 // it darkens further under the pointer and on the press, and light over a
 // dark one, where it brightens.
-func (a *app) windowControl(c *ui.Context, key string, icon *ui.SVG, label string, action func()) {
+func (a *app) windowControl(c *ui.Context, key string, icon *ui.SVG, label string, maximize bool, action func()) {
 	b := ui.ButtonBase(c.Key(key)).Width(windowButtonWidth).Height(buttonsHeight).
 		AlignItems(ui.Center).Justify(ui.Center).FocusRing(false).Label(label)
+	if maximize {
+		b.MaximizeButton()
+	}
 	color := a.pal.text.Alpha(0.62)
 	switch {
 	case b.Pressed():
