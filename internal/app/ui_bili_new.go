@@ -71,11 +71,9 @@ func (a *app) biliNewResolved(v bilibili.Video) {
 func (a *app) biliNewDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliNewPL
-	ui.DialogBase(c.Key("bili-new"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-new", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(14).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		ui.Text(c, "新建哔哩哔哩歌单").FontSize(20).FontWeight(700)
 		in := ui.TextInput(c.Key("bili-new-input"), &d.input).Placeholder("BV 号或视频链接").Label("BV 号或视频链接").FontSize(14).Radius(radiusField).AutoFocus()
 		if in.Submitted() {

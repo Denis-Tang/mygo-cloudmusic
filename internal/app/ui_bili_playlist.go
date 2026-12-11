@@ -327,11 +327,9 @@ type biliDeleting struct {
 func (a *app) biliNameDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliNaming
-	ui.DialogBase(c.Key("bili-playlist-name"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-playlist-name", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(16).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		ui.Text(c, "重命名歌单").FontSize(20).FontWeight(700)
 		in := ui.TextInput(c.Key("bili-name"), &d.name).Placeholder("歌单名称").Label("歌单名称").FontSize(17).Radius(radiusField).AutoFocus()
 		if in.Submitted() {
@@ -358,11 +356,9 @@ func (a *app) biliNameDialog(c *ui.Context) {
 func (a *app) biliDeleteDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliDeleting
-	ui.DialogBase(c.Key("bili-playlist-delete"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-playlist-delete", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(8).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		ui.Text(c, "删除歌单").FontSize(20).FontWeight(700)
 		ui.Text(c, "确定删除歌单“"+d.name+"”吗？删除后无法恢复。").FontSize(16).TextColor(p.muted).LineHeight(1.45)
 		ui.Row(c).Gap(10).Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
@@ -562,11 +558,9 @@ type biliCollecting struct {
 func (a *app) biliCollectDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliCollect
-	ui.DialogBase(c.Key("bili-collect"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-collect", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(14).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		ui.Text(c, "收藏到网易云").FontSize(20).FontWeight(700)
 		in := ui.TextInput(c.Key("bili-collect-name"), &d.name).Placeholder("歌单名称").Label("歌单名称").FontSize(14).Radius(radiusField).AutoFocus()
 		if in.Submitted() {

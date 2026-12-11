@@ -154,15 +154,15 @@ func (a *app) captionSettings(row func(label, desc string, control func()), c *u
 	row("语音识别模型", desc, func() {
 		switch {
 		case m.downloading:
-			if ui.Button(c.Key("model"), "取消").Clicked() {
+			if softButton(c.Key("model"), "取消").Clicked() {
 				a.cancelModelDownload()
 			}
 		case a.modelReady():
-			if ui.Button(c.Key("model"), "删除").Clicked() {
+			if softButton(c.Key("model"), "删除").Clicked() {
 				a.deleteModel()
 			}
 		default:
-			if ui.Button(c.Key("model"), "下载").Clicked() {
+			if softButton(c.Key("model"), "下载").Clicked() {
 				a.startModelDownload()
 			}
 		}

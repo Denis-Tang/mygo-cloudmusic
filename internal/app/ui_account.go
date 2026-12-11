@@ -186,11 +186,9 @@ func (a *app) signOut() {
 func (a *app) loginDialog(c *ui.Context) {
 	p := a.pal
 	l := &a.login
-	ui.DialogBase(c.Key("login"), &l.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "login", &l.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(6).AlignItems(ui.Center).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		title, sub := "扫码登录", "打开网易云音乐 App，扫一扫登录"
 		switch {
 		case l.finished:
@@ -348,36 +346,45 @@ func drawUpdateGlow(p *ui.Painter, r ui.Rect, gold ui.Color, still bool) {
 func (a *app) accountMenu(c *ui.Context, row ui.Element) {
 	pop := popoverColors(a.pal.dark)
 	ui.PopoverBase(c.Key("account-menu"), row, &a.accountOpen, func(panel ui.Element) {
-		panel.AttachTo(row, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0).Width(240).Padding(5).Gap(1).
-			Radius(radiusCard).Background(pop.fill).Border(0.5, pop.edge).Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2)).
+		panel.AttachTo(row, ui.AnchorBottomEnd, ui.AnchorTopEnd).Margin(6, 0, 0, 0).Width(240).
 			Role(ui.RoleMenu).FocusGroup(ui.Vertical).Label("账户").TransformOrigin(1, 0).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96, Y: -4}, Exit: &ui.Motion{Scale: 0.98}})
-		shortcut := "Ctrl+,"
-		if runtime.GOOS == "darwin" {
-			shortcut = "⌘,"
+			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96}, Exit: &ui.Motion{Scale: 0.98}})
+		inner := ui.Column(c.Key("account-menu-body")).Padding(5).Gap(1).
+			Radius(radiusCard).Background(pop.fill).Border(0.5, pop.edge).Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.2))
+		started := ui.Local(inner, "slide-in", func() bool { return false })
+		if !*started {
+			*started = true
+			inner.Jump("y", -4)
 		}
-		if a.menuItem(c, iconUser, "我的主页", "").AutoFocus().Clicked() {
-			a.accountOpen = false
-			a.open(route{page: pageUser, id: a.profile.UserID})
-		}
-		if a.update != nil {
-			label := "版本 " + a.update.Version + " 可用"
-			if a.menuItem(c, iconDownload, label, "").Clicked() {
-				a.accountOpen = false
-				a.settings.UpdateSeen = a.update.Version
-				a.settings.save()
-				checkForUpdates()
+		inner.Translate(0, inner.AnimateTo("y", 0, ui.Snappy))
+		inner.Children(func() {
+			shortcut := "Ctrl+,"
+			if runtime.GOOS == "darwin" {
+				shortcut = "⌘,"
 			}
-		}
-		if a.menuItem(c, iconSettings, "设置…", shortcut).Clicked() {
-			a.accountOpen = false
-			a.openSettings()
-		}
-		ui.Box(c).Height(0.5).Margin(4, 8).Background(pop.edge)
-		if a.menuItem(c, iconSignOut, "退出登录", "").Clicked() {
-			a.accountOpen = false
-			a.signOut()
-		}
+			if a.menuItem(c, iconUser, "我的主页", "").AutoFocus().Clicked() {
+				a.accountOpen = false
+				a.open(route{page: pageUser, id: a.profile.UserID})
+			}
+			if a.update != nil {
+				label := "版本 " + a.update.Version + " 可用"
+				if a.menuItem(c, iconDownload, label, "").Clicked() {
+					a.accountOpen = false
+					a.settings.UpdateSeen = a.update.Version
+					a.settings.save()
+					checkForUpdates()
+				}
+			}
+			if a.menuItem(c, iconSettings, "设置…", shortcut).Clicked() {
+				a.accountOpen = false
+				a.openSettings()
+			}
+			ui.Box(c).Height(0.5).Margin(4, 8).Background(pop.edge)
+			if a.menuItem(c, iconSignOut, "退出登录", "").Clicked() {
+				a.accountOpen = false
+				a.signOut()
+			}
+		})
 	})
 }
 
@@ -443,7 +450,8 @@ func (a *app) playlistRow(c *ui.Context, pl *netease.Playlist, mine bool, index,
 		if selected {
 			color = p.accent
 		}
-		ui.Text(c, pl.Name).FontSize(sideFont(13)).TextColor(color).Grow(1).Shrink(1).MinWidth(0).SingleLine()
+		txt := ui.Text(c, pl.Name).FontSize(sideFont(13)).Grow(1).Shrink(1).MinWidth(0).SingleLine()
+		txt.TextColor(txt.AnimateColor("ink", color, hoverFade))
 	})
 	if mine && pl.SpecialType != 5 {
 		a.playlistMenu(c.Key(pl.ID), b, pl, false)

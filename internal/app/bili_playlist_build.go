@@ -261,11 +261,9 @@ func (a *app) createBiliDraft() {
 func (a *app) biliDraftDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliDraft
-	ui.DialogBase(c.Key("bili-draft"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-draft", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(400).MaxHeight(560).Padding(24).Radius(radiusPanel).Gap(12).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		ui.Text(c, "收藏为歌单").FontSize(20).FontWeight(700)
 		if d.video != nil {
 			ui.Text(c, d.video.Title).FontSize(14).TextColor(p.muted).MaxLines(2)

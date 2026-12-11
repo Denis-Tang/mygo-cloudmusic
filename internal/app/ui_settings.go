@@ -20,12 +20,10 @@ func (a *app) openSettings() {
 func (a *app) settingsDialog(c *ui.Context) {
 	w, h := c.Size()
 	p := a.pal
-	ui.DialogBase(c.Key("settings"), &a.settingsOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "settings", &a.settingsOpen, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(min(640, w-48)).Height(min(780, h-64)).Radius(radiusPanel).Clip().
 			Background(p.sidebar).Border(1, p.hairline).Label("设置").
-			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96}, Exit: &ui.Motion{Scale: 0.98}})
+			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		if panel.OverlayShortcut(ui.Cmd, ui.KeyW) {
 			a.settingsOpen = false
 		}
@@ -108,7 +106,7 @@ func (a *app) settingsView(c *ui.Context) {
 							chosen = ic.label
 						}
 					}
-					if ui.Select(c.Key("app-icon"), &chosen, labels).Label("应用图标").Width(180).Shrink(0).Changed() {
+					if selectField(c.Key("app-icon"), &chosen, labels).Label("应用图标").Width(180).Shrink(0).Changed() {
 						for _, ic := range appIcons {
 							if ic.label == chosen {
 								s.AppIcon = ic.id
@@ -152,7 +150,7 @@ func (a *app) settingsView(c *ui.Context) {
 						chosen = q.label
 					}
 				}
-				if ui.Select(c.Key("quality"), &chosen, labels).Label("音质").Width(180).Shrink(0).Changed() {
+				if selectField(c.Key("quality"), &chosen, labels).Label("音质").Width(180).Shrink(0).Changed() {
 					for _, q := range qualityLevels {
 						if q.label == chosen {
 							s.Quality = q.level
@@ -198,7 +196,7 @@ func (a *app) settingsView(c *ui.Context) {
 
 		group("本地音乐", func() {
 			row("音乐文件夹", "添加存放音乐的文件夹，其中的 MP3 和 FLAC 会出现在侧栏的「本地音乐」中，封面与同名 .lrc 歌词一并读取", func() {
-				if ui.Button(c, "添加…").Clicked() {
+				if softButton(c, "添加…").Clicked() {
 					a.addLocalFolders()
 				}
 			})
@@ -212,7 +210,7 @@ func (a *app) settingsView(c *ui.Context) {
 			}
 			if len(s.LocalFolders) > 0 {
 				row("重新扫描", "文件夹中的歌曲有变动时，重新读取一次", func() {
-					if ui.Button(c, "重新扫描").Clicked() {
+					if softButton(c, "重新扫描").Clicked() {
 						a.loadLibrary()
 					}
 				})
@@ -221,7 +219,7 @@ func (a *app) settingsView(c *ui.Context) {
 
 		group("AI 歌曲过滤", func() {
 			ui.Column(c.Key("filter-ai")).Padding(16, 20).Gap(4).Children(func() {
-				if ui.Checkbox(c, &s.FilterAI, "智能识别并拦截 AI 批量歌手（每日推荐、私人 FM）").Changed() {
+				if checkboxRow(c, &s.FilterAI, "智能识别并拦截 AI 批量歌手（每日推荐、私人 FM）").Changed() {
 					s.save()
 					a.loadHome()
 				}
@@ -240,18 +238,18 @@ func (a *app) settingsView(c *ui.Context) {
 
 		group("发行日期过滤（2026-02-27 起）", func() {
 			ui.Box(c.Key("filter-daily")).Padding(16, 20).Children(func() {
-				if ui.Checkbox(c, &s.FilterDaily, "每日推荐").Changed() {
+				if checkboxRow(c, &s.FilterDaily, "每日推荐").Changed() {
 					s.save()
 					a.loadHome()
 				}
 			})
 			ui.Box(c.Key("filter-fm")).Padding(16, 20).Children(func() {
-				if ui.Checkbox(c, &s.FilterFM, "私人 FM").Changed() {
+				if checkboxRow(c, &s.FilterFM, "私人 FM").Changed() {
 					s.save()
 				}
 			})
 			ui.Box(c.Key("filter-other")).Padding(16, 20).Children(func() {
-				if ui.Checkbox(c, &s.FilterOther, "其他播放（搜索、歌单等）").Changed() {
+				if checkboxRow(c, &s.FilterOther, "其他播放（搜索、歌单等）").Changed() {
 					s.save()
 				}
 			})
@@ -267,7 +265,7 @@ func (a *app) settingsView(c *ui.Context) {
 						chosen = l.label
 					}
 				}
-				if ui.Select(c.Key("cache"), &chosen, labels).Label("歌曲缓存").Width(180).Shrink(0).Changed() {
+				if selectField(c.Key("cache"), &chosen, labels).Label("歌曲缓存").Width(180).Shrink(0).Changed() {
 					for _, l := range cacheLimits {
 						if l.label == chosen {
 							s.CacheMB = l.mb
@@ -278,7 +276,7 @@ func (a *app) settingsView(c *ui.Context) {
 				}
 			})
 			row("清除缓存", "删除保存在本机的全部歌曲", func() {
-				if ui.Button(c.Key("clear-cache"), "清除").Disabled(a.cacheUsed <= 0).Clicked() {
+				if softButton(c.Key("clear-cache"), "清除").Disabled(a.cacheUsed <= 0).Clicked() {
 					a.clearCache()
 				}
 			})
@@ -287,7 +285,7 @@ func (a *app) settingsView(c *ui.Context) {
 		group("账号", func() {
 			if a.profile == nil {
 				row("未登录", "登录后，每日推荐与歌单将根据你的口味生成", func() {
-					if ui.PrimaryButton(c.Key("login"), "扫码登录").Clicked() {
+					if accentButton(c.Key("login"), "扫码登录").Clicked() {
 						a.settingsOpen = false
 						a.showMain()
 						a.openLogin()
@@ -303,7 +301,7 @@ func (a *app) settingsView(c *ui.Context) {
 					ui.Text(c, prof.Nickname).FontSize(15).SingleLine()
 					ui.Text(c, "已登录网易云音乐").FontSize(16).TextColor(p.muted)
 				})
-				if ui.Button(c.Key("logout"), "退出登录").Clicked() {
+				if softButton(c.Key("logout"), "退出登录").Clicked() {
 					a.signOut()
 				}
 			})
@@ -328,7 +326,7 @@ func (a *app) settingsView(c *ui.Context) {
 					}
 				})
 				row("当前版本 "+mygo.App.Version(), "", func() {
-					if ui.Button(c.Key("check-updates"), "检查更新").Clicked() {
+					if softButton(c.Key("check-updates"), "检查更新").Clicked() {
 						checkForUpdates()
 					}
 				})

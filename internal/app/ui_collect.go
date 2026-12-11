@@ -60,17 +60,18 @@ func (a *app) collectInto(pl *netease.Playlist, tr *netease.Track) {
 // collectDialogBody shows the playlists the chosen song may be added to.
 func (a *app) collectDialogBody(c *ui.Context) {
 	d := &a.collecting
-	if !d.open || d.tr == nil {
-		return
+	if d.tr == nil {
+		d.open = false
 	}
 	_, wh := c.Size()
 	p := a.collectPalette()
-	ui.DialogBase(c.Key("collect"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.42))
+	appDialog(c, "collect", &d.open, ui.RGBA(0, 0, 0, 0.42), func(panel ui.Element) {
+		if d.tr == nil {
+			return
+		}
 		panel.Width(400).Height(min(480, wh-140)).Padding(0).Radius(radiusPanel).
 			Background(p.bg).Border(1, p.hairline).
-			Shadow(0, 30, 70, -20, ui.RGBA(0, 0, 0, 0.55)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Shadow(0, 30, 70, -20, ui.RGBA(0, 0, 0, 0.55))
 		panel.Children(func() {
 			// Its head: what it is, and its closing on the right.
 			ui.Row(c).Height(56).Padding(0, 24).Gap(10).AlignItems(ui.Center).Children(func() {

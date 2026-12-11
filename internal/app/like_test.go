@@ -366,9 +366,11 @@ func TestSettingsFrames(t *testing.T) {
 		if err := tt.Click("极高（320k）"); err != nil {
 			t.Fatal(err)
 		}
+		tt.Advance(400 * time.Millisecond)
 		tt.Frame()
 		save(tt, scene.name+"-quality")
 		tt.Key(0, ui.KeyEscape)
+		tt.Advance(400 * time.Millisecond)
 		tt.Scroll(float32(scene.w/2), float32(scene.h/2), 0, 10000)
 		tt.Frame()
 		save(tt, scene.name+"-bottom")

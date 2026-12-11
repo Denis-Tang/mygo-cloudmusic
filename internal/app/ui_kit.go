@@ -31,6 +31,231 @@ const (
 // once it leaves, as every row of a list does.
 var hoverFade = ui.Animation{Duration: 120 * time.Millisecond}
 
+type dialogPartKey struct {
+	key  any
+	part string
+}
+
+var (
+	dialogScrimMotion = ui.ElementTransition{
+		Duration: 180 * time.Millisecond,
+		Enter:    &ui.Motion{},
+		Exit:     &ui.Motion{},
+	}
+	dialogPanelMotion = ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Enter:     &ui.Motion{Scale: 0.94},
+		Exit:      &ui.Motion{Scale: 0.96},
+	}
+	selectPopupMotion = ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Enter:     &ui.Motion{Scale: 0.95},
+		Exit:      &ui.Motion{Scale: 0.97},
+	}
+)
+
+// appDialog shows a modal dialog over a dimmed scrim with bilateral enter
+// and exit transitions. Both the scrim and the centering modal shell sit
+// directly under the persistent overlay root so MyGo's ElementTransition
+// runs both on open (parent existed before this frame) and on close (parent
+// remains alive while exit ghosts animate).
+func appDialog(c *ui.Context, key any, open *bool, scrim ui.Color, fn func(panel ui.Element)) {
+	ui.Overlay(c, func() {
+		if !*open {
+			return
+		}
+		scrimBox := ui.Box(c.Key(dialogPartKey{key: key, part: "scrim"})).
+			Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Background(scrim).
+			Transition(dialogScrimMotion)
+		if scrimBox.Clicked() {
+			*open = false
+		}
+		shell := ui.Box(c.Key(dialogPartKey{key: key, part: "shell"})).
+			Absolute().Left(0).Top(0).Right(0).Bottom(0).
+			Center().Modal().
+			Transition(dialogPanelMotion)
+		if shell.Clicked() || shell.OverlayShortcut(0, ui.KeyEscape) {
+			*open = false
+		}
+		shell.Children(func() {
+			panel := ui.Box(c).Role(ui.RoleDialog)
+			_ = panel.Clicked() // swallow clicks inside the dialog panel
+			panel.Children(func() { fn(panel) })
+		})
+	})
+}
+
+// softButton is a compact secondary button with eased hover/press feedback
+// and a snappy press scale.
+func softButton(c *ui.Context, label string) ui.Element {
+	p := paletteFor(c.Theme())
+	b := ui.ButtonBase(c).Height(34).PaddingX(14).Radius(radiusField).Center().TextColor(p.text)
+	bg := p.hover.Over(p.bg)
+	switch {
+	case b.Pressed():
+		bg = p.press.Over(p.bg)
+	case b.Hovered():
+		bg = p.press.Alpha(0.75).Over(p.bg)
+	}
+	b.Background(b.AnimateColor("bg", bg, hoverFade)).Border(1, p.hairline)
+	pose := ui.Pose{}
+	if b.Pressed() {
+		pose.Scale = 0.96
+	}
+	b.AnimatePose(pose, ui.Snappy)
+	b.Children(func() {
+		ui.Text(c, label).FontSize(14).FontWeight(500).SingleLine()
+	})
+	return b
+}
+
+// accentButton is a compact primary action button in the accent color, with
+// eased hover tint and a snappy press scale.
+func accentButton(c *ui.Context, label string) ui.Element {
+	p := paletteFor(c.Theme())
+	b := ui.ButtonBase(c).Height(34).PaddingX(16).Radius(radiusField).Center().TextColor(p.onAccent)
+	bg := p.accent
+	switch {
+	case b.Pressed():
+		bg = p.accent.Mix(ui.RGB(0, 0, 0), 0.1)
+	case b.Hovered():
+		bg = p.accent.Mix(ui.RGB(255, 255, 255), 0.12)
+	}
+	b.Background(b.AnimateColor("bg", bg, hoverFade))
+	pose := ui.Pose{}
+	if b.Pressed() {
+		pose.Scale = 0.96
+	}
+	b.AnimatePose(pose, ui.Snappy)
+	b.Children(func() {
+		ui.Text(c, label).FontSize(14).FontWeight(600).SingleLine()
+	})
+	return b
+}
+
+// selectField is a dropdown built on SelectBase with eased trigger hover/press
+// feedback, a rotating chevron, eased option highlights, and a bilateral
+// snappy scale+fade popup transition.
+func selectField(c *ui.Context, selected *string, options []string) ui.Element {
+	t := c.Theme()
+	p := paletteFor(t)
+	pop := popoverColors(t.Dark)
+	sel := ui.SelectBase(c, selected)
+	b := sel.Trigger
+	b.Height(36).PaddingX(12).Gap(8).Radius(radiusField).Justify(ui.SpaceBetween).AlignItems(ui.Center).TextColor(p.text)
+	bg := p.hover.Over(p.bg)
+	edge := p.hairline
+	switch {
+	case b.Pressed():
+		bg = p.press.Over(p.bg)
+		edge = p.faint.Alpha(0.35)
+	case b.Hovered() || sel.Open():
+		bg = p.press.Alpha(0.75).Over(p.bg)
+		edge = p.faint.Alpha(0.28)
+	}
+	b.Background(b.AnimateColor("bg", bg, hoverFade)).Border(1, b.AnimateColor("edge", edge, hoverFade))
+	pose := ui.Pose{}
+	if b.Pressed() {
+		pose.Scale = 0.98
+	}
+	b.AnimatePose(pose, ui.Snappy)
+	rotTo := float32(0)
+	if sel.Open() {
+		rotTo = 180
+	}
+	rot := b.AnimateTo("chev", rotTo, ui.Snappy)
+	b.Children(func() {
+		ui.Text(c, *selected).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+		ui.Icon(c, iconDown).Size(14, 14).TextColor(p.muted).Shrink(0).Rotate(rot)
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Margin(4, 0, 0, 0).Padding(4).Radius(radiusRow + 2).
+			Background(pop.fill).Border(0.5, pop.edge).
+			Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.22)).
+			TransformOrigin(0.5, 0).
+			Transition(selectPopupMotion)
+		ui.Scroll(c).MaxHeight(260).Gap(2).Children(func() {
+			for _, opt := range options {
+				item := sel.Item(opt).Height(34).PaddingX(10).Gap(8).Radius(radiusRow - 2).AlignItems(ui.Center)
+				ib := ui.Transparent
+				fg := p.text
+				switch {
+				case item.Highlighted():
+					ib = p.accent
+					fg = p.onAccent
+				case opt == *selected:
+					ib = p.hover
+				}
+				item.Background(item.AnimateColor("bg", ib, hoverFade))
+				item.Children(func() {
+					txt := ui.Text(c, opt).FontSize(14).SingleLine().Grow(1).Shrink(1).MinWidth(0)
+					txt.TextColor(txt.AnimateColor("fg", fg, hoverFade))
+					if opt == *selected {
+						chk := ui.Icon(c, iconCheck).Size(14, 14).Shrink(0)
+						chk.TextColor(chk.AnimateColor("fg", fg, hoverFade))
+					}
+				})
+			}
+		})
+	})
+	return b
+}
+
+// checkboxRow is a checkbox built on CheckboxBase with eased fill/border
+// colors, a spring-scaled checkmark, and tactile press feedback.
+func checkboxRow(c *ui.Context, checked *bool, label string) ui.Element {
+	p := paletteFor(c.Theme())
+	row := ui.CheckboxBase(c, checked).Gap(8).AlignItems(ui.Center).FocusRing(false)
+	on := *checked
+	row.Children(func() {
+		box := ui.Box(c).Size(18, 18).Radius(5).Shrink(0).Center()
+		fill, edge := p.bg, p.faint.Alpha(0.55)
+		switch {
+		case on:
+			fill, edge = p.accent, p.accent
+		case row.Hovered():
+			fill, edge = p.hover.Over(p.bg), p.accent.Alpha(0.75)
+		}
+		box.Background(box.AnimateColor("bg", fill, hoverFade)).
+			Border(1.5, box.AnimateColor("edge", edge, hoverFade))
+		pose := ui.Pose{}
+		if row.Pressed() {
+			pose.Scale = 0.90
+		}
+		box.AnimatePose(pose, ui.Snappy)
+		markTo := float32(0)
+		if on {
+			markTo = 1
+		}
+		mark := box.AnimateTo("mark", markTo, ui.Animation{Spring: ui.SpringOptions{Duration: 240 * time.Millisecond, Bounce: 0.25}})
+		ink := p.onAccent
+		focus := row.FocusVisible()
+		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			if mark > 0.01 {
+				s := 0.55 + 0.45*mark
+				cx, cy := r.X+r.W/2, r.Y+r.H/2
+				ptAt := func(fx, fy float32) (float32, float32) {
+					return cx + (fx-0.5)*r.W*s, cy + (fy-0.5)*r.H*s
+				}
+				x1, y1 := ptAt(0.22, 0.52)
+				x2, y2 := ptAt(0.42, 0.71)
+				x3, y3 := ptAt(0.78, 0.31)
+				var path ui.Path
+				path.MoveTo(x1, y1).LineTo(x2, y2).LineTo(x3, y3)
+				pt.StrokePath(&path, 1.8, ink.Alpha(clamp01(mark)))
+			}
+			if focus {
+				pt.FocusRing(r, [4]float32{5, 5, 5, 5})
+			}
+		})
+		if label != "" {
+			ui.Text(c, label).FontSize(15).TextColor(p.text)
+		}
+	})
+	return row
+}
+
 // palette holds the app's colors, for the light and the dark appearance.
 type palette struct {
 	dark      bool
@@ -352,6 +577,7 @@ func segmentedWide(c *ui.Context, selected *int, labels ...string) bool {
 var paneMotion = ui.ElementTransition{
 	Colors:   true,
 	Enter:    &ui.Motion{Y: 6},
+	Exit:     &ui.Motion{Y: -4},
 	Duration: 180 * time.Millisecond,
 }
 
@@ -415,9 +641,11 @@ func segmentedIn(c *ui.Context, selected *int, height, fontSize float32, labels,
 			if len(a11yLabels) == len(labels) {
 				seg = seg.Label(a11yLabels[i])
 			}
+			segBG := ui.Transparent
 			if seg.Pressed() && i != *selected {
-				seg.Background(pressed)
+				segBG = pressed
 			}
+			seg.Background(seg.AnimateColor("press", segBG, hoverFade))
 			seg.Children(func() {
 				color := t.TextMuted
 				if i == *selected {
@@ -466,7 +694,7 @@ func (a *app) pageFoot(c *ui.Context, pg *paged, next func()) {
 			ui.Text(c, "正在加载…").FontSize(12).TextColor(a.pal.muted)
 		case pg.err != "":
 			ui.Text(c, pg.err).FontSize(12).TextColor(a.pal.muted)
-			if ui.Button(c.Key("retry"), "重试").Clicked() {
+			if softButton(c.Key("retry"), "重试").Clicked() {
 				next()
 			}
 		}
@@ -490,17 +718,38 @@ func (a *app) introduction(c *ui.Context, text string) {
 		if !*expanded {
 			shown = strings.ReplaceAll(text, "\n", " ")
 		}
-		body := ui.Text(c, shown).FontSize(15).TextColor(a.pal.muted).LineHeight(1.5)
-		if !*expanded {
-			body.MaxLines(2)
-		}
+		ui.Box(c.Key("intro-body")).Clip().
+			Transition(ui.ElementTransition{Size: true, Animation: &ui.Snappy}).
+			Children(func() {
+				body := ui.Text(c.Key(*expanded), shown).FontSize(15).TextColor(a.pal.muted).LineHeight(1.5).
+					Transition(ui.ElementTransition{
+						Duration: 160 * time.Millisecond,
+						Enter:    &ui.Motion{},
+						Exit:     &ui.Motion{},
+					})
+				if !*expanded {
+					body.MaxLines(2)
+				}
+			})
 		label := "展开简介"
 		if *expanded {
 			label = "收起简介"
 		}
-		if ui.ButtonBase(c.Key("expand")).Label(label).AlignSelf(ui.Start).Padding(4, 0).Children(func() {
-			ui.Text(c, label).FontSize(14).TextColor(a.pal.muted)
-		}).Clicked() {
+		btn := ui.ButtonBase(c.Key("expand")).Label(label).AlignSelf(ui.Start).Padding(4, 0).FocusRing(false)
+		ink := a.pal.muted
+		if btn.Hovered() {
+			ink = a.pal.text
+		}
+		pose := ui.Pose{}
+		if btn.Pressed() {
+			pose.Scale = 0.96
+		}
+		btn.AnimatePose(pose, ui.Snappy)
+		btn.Children(func() {
+			txt := ui.Text(c, label).FontSize(14)
+			txt.TextColor(txt.AnimateColor("ink", ink, hoverFade))
+		})
+		if btn.Clicked() {
 			*expanded = !*expanded
 		}
 	})

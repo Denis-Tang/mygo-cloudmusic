@@ -38,12 +38,10 @@ func (a *app) addToBiliPlaylist(id int64, tr netease.Track) {
 func (a *app) addToPlaylistDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.plAdding
-	ui.DialogBase(c.Key("local-add"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "local-add", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(400).MaxHeight(520).Radius(radiusPanel).Clip().
 			Background(p.bg).Border(1, p.hairline).Label("添加到歌单").
-			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		panel.Children(func() {
 			ui.Row(c).Height(56).PaddingX(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "添加到歌单").FontSize(20).FontWeight(700).Grow(1)
@@ -56,9 +54,11 @@ func (a *app) addToPlaylistDialog(c *ui.Context) {
 				row := func(key any, cover, name string, add func()) {
 					b := ui.ButtonBase(c.Key(key)).Height(48).PaddingX(8).Gap(10).Radius(radiusRow).
 						AlignItems(ui.Center).Justify(ui.Start).Label("添加到 " + name)
+					bg := ui.Transparent
 					if b.Hovered() {
-						b.Background(p.hover)
+						bg = p.hover
 					}
+					b.Background(b.AnimateColor("bg", bg, hoverFade))
 					b.Children(func() {
 						a.cover(c, cover, 80, 26, radiusTile-1)
 						ui.Text(c, name).FontSize(14).Grow(1).Shrink(1).MinWidth(0).SingleLine()

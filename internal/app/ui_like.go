@@ -239,10 +239,12 @@ func drawBurst(p *ui.Painter, r ui.Rect, size float32, elapsed time.Duration, ac
 
 	// The ring swells from the heart and thins away, in the first half.
 	if rt := t * 2; rt < 1 {
-		radius := size * (0.35 + 0.65*out(rt))
-		width := size * 0.22 * (1 - rt)
+		eased := ui.EaseOut(rt)
+		fade := 1 - eased
+		radius := size * (0.35 + 0.65*eased)
+		width := size * 0.22 * fade
 		ring := (&ui.Path{}).Circle(cx, cy, radius)
-		p.StrokePath(ring, width, accent.Alpha(0.9*(1-rt)))
+		p.StrokePath(ring, width, accent.Alpha(0.9*fade))
 	}
 
 	// Two rings of confetti fly out, slowing, shrinking and fading; the

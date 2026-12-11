@@ -385,11 +385,9 @@ func (a *app) keepBiliFollows(users []bilibili.User) int {
 func (a *app) biliLoginDialog(c *ui.Context) {
 	p := a.pal
 	l := &a.biliLogin
-	ui.DialogBase(c.Key("bili-login"), &l.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-login", &l.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(6).AlignItems(ui.Center).
-			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.94}, Exit: &ui.Motion{Scale: 0.96}})
+			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		title, sub := "扫码登录 B 站", "打开哔哩哔哩 App，扫一扫登录"
 		switch {
 		case l.finished:
@@ -432,11 +430,9 @@ func (a *app) biliLoginDialog(c *ui.Context) {
 func (a *app) biliImportDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliImport
-	ui.DialogBase(c.Key("bili-import"), &d.open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
+	appDialog(c, "bili-import", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
 		panel.Width(400).Height(560).Radius(radiusPanel).Clip().Background(p.bg).Border(1, p.hairline).Label("导入 B 站收藏").
-			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4)).
-			Transition(ui.ElementTransition{Animation: &ui.Snappy, Enter: &ui.Motion{Scale: 0.96}, Exit: &ui.Motion{Scale: 0.98}})
+			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		panel.Children(func() {
 			ui.Row(c).Height(56).PaddingX(24).AlignItems(ui.Center).Gap(10).Children(func() {
 				if bmp := bitmap(a.art.get(netease.Sized(a.biliFace(), 80), false)); bmp != nil {
@@ -448,7 +444,7 @@ func (a *app) biliImportDialog(c *ui.Context) {
 					ui.Text(c, "导入 B 站收藏").FontSize(20).FontWeight(700).SingleLine()
 					ui.Text(c, a.biliName()).FontSize(12).TextColor(p.muted).SingleLine()
 				})
-				if ui.Button(c.Key("bili-logout"), "退出账号").Clicked() {
+				if softButton(c.Key("bili-logout"), "退出账号").Clicked() {
 					a.signOutBili()
 				}
 				if iconButton(c, iconX, 16, p.muted, "关闭导入").Clicked() {
@@ -489,7 +485,7 @@ func (a *app) biliImportDialog(c *ui.Context) {
 						ui.Text(c, "这个账号还没有收藏夹").FontSize(14).TextColor(p.muted)
 					}
 					ui.Row(c).Margin(0, 8, 0, 0).Children(func() {
-						if ui.Button(c.Key("import-follows"), "导入关注的 UP 主").Disabled(d.busy != "").Clicked() {
+						if softButton(c.Key("import-follows"), "导入关注的 UP 主").Disabled(d.busy != "").Clicked() {
 							a.importBiliFollows()
 						}
 					})
