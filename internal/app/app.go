@@ -237,8 +237,9 @@ type app struct {
 	tabCount      rollState // the count on the comments' tab, as it rolls
 	npDrawer      npDrawer  // the bar's [...] panel, of the queue and the comments
 
-	fmMode        int    // the FM mode chosen, in fmModes
-	radioStarting string // the radio asked for its first songs, or ""
+	fmMode        int          // the FM mode chosen, in fmModes
+	fmASCII       fmASCIIState // Living ASCII backdrop state for Personal FM card
+	radioStarting string       // the radio asked for its first songs, or ""
 	pendingPlay   route  // the last source asked to play once loaded
 	pendingTrack  *netease.Track
 

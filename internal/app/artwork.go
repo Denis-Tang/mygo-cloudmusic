@@ -24,6 +24,7 @@ type artwork struct {
 	bmp      *ui.Bitmap
 	backdrop *ui.Bitmap
 	stage    *ui.Bitmap  // the cover out of focus, for the wide playing page
+	wash     *coverWash  // compact 16x16 blurred color wash for Living ASCII
 	tint     ui.Color    // the cover's most vivid color
 	tone     npCoverTone // regional luminance and contrast of the cover
 	failed   bool
@@ -147,6 +148,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 			a := &artwork{bmp: bmp, tint: tint, tone: tone, used: c.now()}
 			if blurred != nil {
 				a.backdrop = ui.NewBitmap(blurred)
+				a.wash = makeCoverWash(blurred)
 			}
 			if stage != nil {
 				a.stage = ui.NewBitmap(stage)

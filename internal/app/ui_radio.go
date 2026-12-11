@@ -279,14 +279,31 @@ func (a *app) fmCard(c *ui.Context) {
 	}
 	card := ui.Box(c.Key("fm-card")).Height(320).Radius(radiusPanel).Background(ui.Hex("#232328")).TextColor(white).
 		Shadow(0, 18, 44, -16, a.pal.cardShade)
-	in := artIn(card, backdrop(art))
-	card.Children(func() {
-		if in < 1 {
-			ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radiusPanel).
-				LinearGradient(ui.LinearGradient{Angle: 135, Oklab: true, From: ui.Oklch(0.42, 0.14, 20), To: ui.Oklch(0.3, 0.1, 300)})
+	reduceMotion := c.Preferences().ReduceMotion
+	switch {
+	case tr == nil || tr.Album.PicURL == "":
+		a.fmASCII.setTarget(c.Now(), "", fmDefaultPalette(), nil, reduceMotion)
+	case art != nil:
+		var wash *coverWash
+		if !art.failed {
+			wash = art.wash
 		}
-		artImage(c, backdrop(art), radiusPanel, in)
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radiusPanel).
+		a.fmASCII.setTarget(c.Now(), tr.Album.PicURL, livingASCIIPaletteFor(art), wash, reduceMotion)
+	case !a.fmASCII.inited:
+		a.fmASCII.setTarget(c.Now(), "", fmDefaultPalette(), nil, reduceMotion)
+	}
+	card.Children(func() {
+		ui.Box(c.Key("fm-ascii-bg")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+			curFrozen := a.nowPlaying || a.npOpen
+			curActive := strings.HasPrefix(pl.Radio(), "fm:") && pl.Current() != nil && pl.Playing() && !pl.Loading() && !curFrozen
+			var energy float32
+			if curActive {
+				lv, live := pl.Levels()
+				energy = fmEnergy(lv[:], live)
+			}
+			a.fmASCII.draw(p, r, radiusPanel, curActive, curFrozen, reduceMotion, energy)
+		})
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radiusPanel).PassThrough().
 			LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 				{Color: ui.RGBA(0, 0, 0, 0.35), At: 0},
 				{Color: ui.RGBA(0, 0, 0, 0.1), At: 1},
