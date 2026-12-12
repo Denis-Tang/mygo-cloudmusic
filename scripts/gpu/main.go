@@ -74,7 +74,7 @@ func run(args []string) error {
 		return fmt.Errorf("apply renderer.patch to temporary copy: %w", err)
 	}
 	work := filepath.Join(temp, "go.work")
-	data := fmt.Sprintf("go 1.27.3\nuse %q\nreplace %s => ./mygo\n", filepath.ToSlash(root), module)
+	data := fmt.Sprintf("go 1.27.3\nuse %q\nreplace %s => ./mygo\n", root, module)
 	if err := os.WriteFile(work, []byte(data), 0600); err != nil {
 		return err
 	}
