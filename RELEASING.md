@@ -22,7 +22,7 @@
    gh release delete v0.1.8 --yes
    ```
 
-4. `.github/workflows/release.yml` builds macOS, Windows and Linux and uploads them to a draft release. Wait for every job to pass:
+4. `.github/workflows/release.yml` builds Windows and Linux and uploads them to a draft release. Wait for every job to pass:
 
    ```bash
    gh run watch "$(gh run list --workflow release.yml -L1 --json databaseId -q '.[0].databaseId')" --exit-status
@@ -36,19 +36,12 @@
    gh release edit v0.1.8 --draft=false --latest
    ```
 
-6. Check the update feed shows the new version:
+6. Check the update feeds show the new version:
 
    ```bash
-   curl -sL https://github.com/Denis-Tang/mygo-cloudmusic/releases/latest/download/update-darwin-arm64.json
+   curl -sL https://github.com/Denis-Tang/mygo-cloudmusic/releases/latest/download/update-windows-amd64.json
+   curl -sL https://github.com/Denis-Tang/mygo-cloudmusic/releases/latest/download/update-linux-amd64.json
    ```
-
-7. Deploy the website. It reads the latest release when it's prerendered, so it has to be rebuilt after publishing:
-
-   ```bash
-   cd website && bun run deploy
-   ```
-
-   Then check https://mygo-cloudmusic.egoist.workers.dev/download/ shows the new version.
 
 ## The speech recognition libraries
 

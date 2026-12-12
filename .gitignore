@@ -2,7 +2,6 @@
 /.mygo/
 mygo_windows_*.syso
 /netease-music-mygo
-/node_modules/
 /.codex/
 /.worktrees/
 /.zz-*

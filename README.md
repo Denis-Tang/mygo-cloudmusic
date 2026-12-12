@@ -126,7 +126,6 @@ internal/netease/   网易云音乐接口
 internal/player/    播放、解码与缓存
 internal/lyrics/    歌词解析
 docs/               界面预览与说明
-website/            项目网站
 ```
 
 ## Configuration | 配置说明
