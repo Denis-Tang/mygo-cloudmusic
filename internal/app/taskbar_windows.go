@@ -19,11 +19,11 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// The taskbar button's thumbnail toolbar: what Windows shows under the
-// window's live preview when the pointer rests on the button. Keeping the
-// window's native DWM preview (instead of forcing an iconic bitmap) ensures
-// Alt+Tab, Task View and Snap Assist show the full main window, while the
-// playback buttons still work whenever the window is in the taskbar.
+// The taskbar button's thumbnail card and playback controls: Windows keeps the
+// main window's native DWM live preview for Snap Assist, Task View and Alt+Tab,
+// while a hidden top-level proxy tab window registered via ITaskbarList3::RegisterTab
+// supplies the square album cover card and thumbnail toolbar buttons when the
+// pointer rests on the taskbar button.
 
 var (
 	taskbarOle32    = syscall.NewLazyDLL("ole32.dll")
@@ -44,23 +44,30 @@ var (
 	procCreateIconFromResource = taskbarUser32.NewProc("CreateIconFromResourceEx")
 )
 
-// ITaskbarList3, and the messages of its thumbnail toolbar.
+// ITaskbarList3 / ITaskbarList4, and the messages of its thumbnail toolbar.
 var (
 	clsidTaskbarList = taskbarGUID{0x56FDF344, 0xFD6D, 0x11D0, [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
 	iidTaskbarList3  = taskbarGUID{0xEA1AFB91, 0x9E28, 0x4B86, [8]byte{0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF}}
+	iidTaskbarList4  = taskbarGUID{0xC43DC798, 0x95D1, 0x4BEA, [8]byte{0x90, 0x30, 0xBB, 0x99, 0xE2, 0x98, 0x3A, 0x1A}}
 )
 
 const (
-	taskbarListInit      = 3
-	taskbarListRelease   = 2
-	taskbarAddButtons    = 15
-	taskbarUpdateButtons = 16
-	thbnClicked          = 0x1800
-	thbIcon              = 0x2
-	thbTooltip           = 0x4
-	thbFlags             = 0x8
-	thbfEnabled          = 0x0
-	wmCommand            = 0x0111
+	taskbarListInit         = 3
+	taskbarListRelease      = 2
+	taskbarRegisterTab      = 11
+	taskbarUnregisterTab    = 12
+	taskbarSetTabOrder      = 13
+	taskbarSetTabActive     = 14
+	taskbarAddButtons       = 15
+	taskbarUpdateButtons    = 16
+	taskbarSetTabProperties = 21
+	stpfUseAppPeekAlways    = 0x4
+	thbnClicked             = 0x1800
+	thbIcon                 = 0x2
+	thbTooltip              = 0x4
+	thbFlags                = 0x8
+	thbfEnabled             = 0x0
+	wmCommand               = 0x0111
 )
 
 type taskbarGUID struct {
@@ -103,20 +110,24 @@ type taskbarIcons struct {
 	next, heart, heartOn uintptr
 }
 
-// taskbarControls is the thumbnail toolbar of the window's taskbar button.
+// taskbarControls owns the taskbar proxy tab cover card and thumbnail toolbar.
 type taskbarControls struct {
-	app      *app
-	hwnd     uintptr
-	list     uintptr
-	subclass bool
-	ready    bool
-	added    bool
-	failed   bool
-	tryAt    time.Time
-	state    taskbarState
-	iconSize int
-	icons    taskbarIcons
-	title    string
+	app           *app
+	hwnd          uintptr
+	list          uintptr
+	hasList4      bool
+	tabRegistered bool
+	showing       bool
+	subclass      bool
+	ready         bool
+	added         bool
+	failed        bool
+	tryAt         time.Time
+	state         taskbarState
+	iconSize      int
+	icons         taskbarIcons
+	title         string
+	thumb         taskbarThumbnail
 }
 
 var (
@@ -150,6 +161,7 @@ func (t *taskbarControls) init(hwnd uintptr, a *app) {
 	}
 	r, _, _ := procSetWindowSubclass.Call(hwnd, taskbarSubclassCallback, 1, 0)
 	t.subclass = r != 0
+	t.thumb.init(hwnd, taskbarTitle(a.pl.Current()))
 	// The button may already be there, or Explorer may make it later.
 	t.refresh()
 }
@@ -160,6 +172,7 @@ func (t *taskbarControls) refresh() {
 	}
 	tr := t.app.pl.Current()
 	t.setTitle(tr)
+	t.thumb.copyIcons()
 	t.tryAt = time.Time{}
 	t.ready = false
 	playing := tr != nil && t.app.pl.Playing()
@@ -194,6 +207,7 @@ func (t *taskbarControls) setTitle(tr *netease.Track) {
 	}
 	t.title = title
 	t.app.win.SetTitle(title)
+	t.thumb.setTitle(title)
 }
 
 func (t *taskbarControls) sync(tr *netease.Track, playing, liked bool) {
@@ -201,15 +215,7 @@ func (t *taskbarControls) sync(tr *netease.Track, playing, liked bool) {
 		return
 	}
 	t.setTitle(tr)
-	if tr == nil {
-		if t.state.valid {
-			t.clear()
-		}
-		return
-	}
-	if t.ready && t.state.valid && t.state.id == tr.ID && t.state.playing == playing && t.state.liked == liked {
-		return
-	}
+	t.thumb.show(tr)
 	if t.list == 0 {
 		if t.failed {
 			return
@@ -218,6 +224,16 @@ func (t *taskbarControls) sync(tr *netease.Track, playing, liked bool) {
 		if t.list == 0 {
 			return
 		}
+	}
+	t.ensureTabRegistered()
+	if tr == nil {
+		if t.state.valid {
+			t.clear()
+		}
+		return
+	}
+	if t.ready && t.state.valid && t.state.id == tr.ID && t.state.playing == playing && t.state.liked == liked {
+		return
 	}
 	if !t.ready && time.Since(t.tryAt) < 400*time.Millisecond {
 		return
@@ -243,20 +259,71 @@ func (t *taskbarControls) ensureList() {
 	var list uintptr
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(&clsidTaskbarList)), 0, 1, // CLSCTX_INPROC_SERVER
-		uintptr(unsafe.Pointer(&iidTaskbarList3)), uintptr(unsafe.Pointer(&list)))
+		uintptr(unsafe.Pointer(&iidTaskbarList4)), uintptr(unsafe.Pointer(&list)))
+	if !taskbarFailed(hr) && list != 0 {
+		t.hasList4 = true
+	} else {
+		hr, _, _ = procCoCreateInstance.Call(
+			uintptr(unsafe.Pointer(&clsidTaskbarList)), 0, 1, // CLSCTX_INPROC_SERVER
+			uintptr(unsafe.Pointer(&iidTaskbarList3)), uintptr(unsafe.Pointer(&list)))
+	}
 	if taskbarFailed(hr) || list == 0 {
 		t.failed = true
 		return
 	}
 	if taskbarFailed(comCall(list, taskbarListInit)) {
+		comCall(list, taskbarListRelease)
 		t.failed = true
 		return
 	}
 	t.list = list
 }
 
+func (t *taskbarControls) ensureTabRegistered() {
+	if t.tabRegistered || t.list == 0 || t.hwnd == 0 || t.thumb.hwnd == 0 || t.thumb.failed {
+		return
+	}
+	if !t.showing {
+		if vis, _, _ := procIsWindowVisible.Call(t.hwnd); vis == 0 {
+			return
+		}
+	}
+	if taskbarFailed(comCall(t.list, taskbarRegisterTab, t.thumb.hwnd, t.hwnd)) {
+		return
+	}
+	comCall(t.list, taskbarSetTabOrder, t.thumb.hwnd, 0)
+	comCall(t.list, taskbarSetTabActive, t.thumb.hwnd, t.hwnd, 0)
+	if t.hasList4 {
+		comCall(t.list, taskbarSetTabProperties, t.thumb.hwnd, stpfUseAppPeekAlways)
+	}
+	t.tabRegistered = true
+	t.added = false
+	t.ready = false
+	t.thumb.refresh()
+}
+
+func (t *taskbarControls) unregisterTab() {
+	if t.tabRegistered && t.list != 0 && t.thumb.hwnd != 0 {
+		comCall(t.list, taskbarUnregisterTab, t.thumb.hwnd)
+	}
+	t.tabRegistered = false
+	t.added = false
+	t.ready = false
+}
+
+func (t *taskbarControls) barTarget() uintptr {
+	if t.thumb.hwnd != 0 && !t.thumb.failed {
+		if !t.tabRegistered {
+			return 0
+		}
+		return t.thumb.hwnd
+	}
+	return t.hwnd
+}
+
 func (t *taskbarControls) apply(tr *netease.Track, playing, liked bool) bool {
-	if t.list == 0 {
+	target := t.barTarget()
+	if t.list == 0 || target == 0 {
 		return false
 	}
 	icons := t.makeIcons()
@@ -285,9 +352,9 @@ func (t *taskbarControls) apply(tr *netease.Track, playing, liked bool) bool {
 	// them again from TaskbarButtonCreated.
 	var hr uintptr
 	if t.added {
-		hr = comCall(t.list, taskbarUpdateButtons, t.hwnd, 4, uintptr(unsafe.Pointer(&buttons[0])))
+		hr = comCall(t.list, taskbarUpdateButtons, target, 4, uintptr(unsafe.Pointer(&buttons[0])))
 	} else {
-		hr = comCall(t.list, taskbarAddButtons, t.hwnd, 4, uintptr(unsafe.Pointer(&buttons[0])))
+		hr = comCall(t.list, taskbarAddButtons, target, 4, uintptr(unsafe.Pointer(&buttons[0])))
 		if !taskbarFailed(hr) {
 			t.added = true
 		}
@@ -296,11 +363,29 @@ func (t *taskbarControls) apply(tr *netease.Track, playing, liked bool) bool {
 }
 
 func (t *taskbarControls) clear() {
-	if t.list != 0 && t.added {
-		comCall(t.list, taskbarAddButtons, t.hwnd, 0, 0)
+	if target := t.barTarget(); t.list != 0 && target != 0 && t.added {
+		comCall(t.list, taskbarAddButtons, target, 0, 0)
 		t.added = false
 	}
 	t.state = taskbarState{}
+}
+
+func (t *taskbarControls) handleThumbCommand(id uint32) {
+	a := t.app
+	if a == nil {
+		return
+	}
+	switch id {
+	case 1:
+		a.pl.Prev()
+	case 2:
+		a.pl.TogglePlay()
+	case 3:
+		a.pl.Next()
+	case 4:
+		a.likeCurrent()
+	}
+	a.redraw()
 }
 
 func (t *taskbarControls) makeIcons() *taskbarIcons {
@@ -329,6 +414,8 @@ func (t *taskbarControls) close() {
 		t.subclass = false
 	}
 	t.clear()
+	t.unregisterTab()
+	t.thumb.close()
 	if t.list != 0 {
 		comCall(t.list, taskbarListRelease)
 		t.list = 0
@@ -345,27 +432,28 @@ func (t *taskbarControls) close() {
 }
 
 // taskbarWindowProc answers the taskbar button's clicks before MyGo's own
-// window procedure sees them, and passes everything else on.
+// window procedure sees them, and keeps the proxy tab synchronized with main
+// window visibility and Explorer restarts.
 func taskbarWindowProc(hwnd, msg, wParam, lParam, id, ref uintptr) uintptr {
 	if a := taskbarApp; a != nil {
 		if msg == uintptr(wmCommand) && uint32(wParam)>>16 == thbnClicked {
-			id := uint32(wParam) & 0xFFFF
-			switch id {
-			case 1:
-				a.pl.Prev()
-			case 2:
-				a.pl.TogglePlay()
-			case 3:
-				a.pl.Next()
-			case 4:
-				a.likeCurrent()
-			}
-			a.redraw()
+			a.taskbar.handleThumbCommand(uint32(wParam) & 0xFFFF)
 			return 0
 		}
+		if msg == wmShowWindow && lParam == 0 {
+			if wParam == 0 {
+				a.taskbar.showing = false
+				a.taskbar.unregisterTab()
+			} else {
+				a.taskbar.showing = true
+				a.taskbar.refresh()
+			}
+		}
 		if taskbarButtonCreatedMsg != 0 && uint32(msg) == taskbarButtonCreatedMsg {
-			a.taskbar.ready = false
-			a.taskbar.added = false
+			// Cleanly unregister any prior tab binding (e.g. registered during
+			// WM_SHOWWINDOW before TaskbarButtonCreated arrived) so RegisterTab
+			// never fails with E_FAIL on an already-registered HWND.
+			a.taskbar.unregisterTab()
 			a.taskbar.tryAt = time.Time{}
 			a.taskbar.refresh()
 		}
@@ -387,8 +475,9 @@ func comCall(obj uintptr, index int, args ...uintptr) uintptr {
 	if obj == 0 {
 		return 0
 	}
-	vtbl := *(*uintptr)(unsafe.Pointer(obj))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(index)*unsafe.Sizeof(uintptr(0))))
+	vtbl := *(*uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&obj)))
+	slot := vtbl + uintptr(index)*unsafe.Sizeof(uintptr(0))
+	fn := *(*uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&slot)))
 	all := append([]uintptr{obj}, args...)
 	r, _, _ := syscall.SyscallN(fn, all...)
 	return r

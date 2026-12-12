@@ -135,32 +135,118 @@ func runWindowsNativePreviewHelper() int {
 				fail("DwmSetIconicThumbnail succeeded (hr=0x%x): window still forces iconic thumbnail instead of live preview", uint32(iconicHR))
 			}
 
-			// 2. OS window title check when a track is cued.
-			var gotTitle string
+			// 2. OS window title & hidden taskbar proxy tab checks when a track is cued.
+			// Explorer registers the window's taskbar button asynchronously after Show().
+			var gotTitle, tabTitle string
+			var tabHWND, tabIconicHR uintptr
+			var tabVisible uintptr
+			var tabRegistered bool
 			wantTitle := "100种表情"
 			if appName := mygo.App.Name(); appName != "" {
 				wantTitle += " - " + appName
 			}
-			runOnMainSync(func() {
-				a.taskbar.refresh()
-				gotTitle = readWindowText(hwnd)
-			})
+			deadline := time.Now().Add(2 * time.Second)
+			for {
+				runOnMainSync(func() {
+					a.taskbar.refresh()
+					gotTitle = readWindowText(hwnd)
+					tabHWND = a.taskbar.thumb.hwnd
+					tabRegistered = a.taskbar.tabRegistered
+					if tabHWND != 0 {
+						tabTitle = readWindowText(tabHWND)
+						tabVisible, _, _ = procIsWindowVisible.Call(tabHWND)
+					}
+				})
+				if tabRegistered || time.Now().After(deadline) {
+					break
+				}
+				time.Sleep(40 * time.Millisecond)
+			}
+			if tabHWND != 0 {
+				runOnMainSync(func() {
+					tabIconicHR = probeDwmSetIconicThumbnail(tabHWND)
+					procSendMessageW.Call(tabHWND, wmSendIconicThumbnail, 0, (200<<16)|120)
+				})
+			}
 			if gotTitle != wantTitle {
 				fail("window title = %q, want %q", gotTitle, wantTitle)
 			}
+			if tabHWND == 0 || tabHWND == hwnd {
+				fail("taskbar proxy tab HWND = 0x%x (main=0x%x): expected dedicated hidden proxy window", tabHWND, hwnd)
+			} else {
+				if tabVisible != 0 {
+					fail("taskbar proxy tab window is visible; must stay hidden")
+				}
+				getLong := taskbarUser32.NewProc("GetWindowLongW")
+				tabEx, _, _ := getLong.Call(tabHWND, ^uintptr(19)) // GWL_EXSTYLE (-20)
+				if tabEx&wsExToolWindow == 0 {
+					fail("taskbar proxy tab lacks WS_EX_TOOLWINDOW (ex=0x%x): may leak into Alt+Tab or Snap Assist", uint32(tabEx))
+				}
+				if tabTitle != wantTitle {
+					fail("taskbar proxy tab title = %q, want %q", tabTitle, wantTitle)
+				}
+				if taskbarFailed(tabIconicHR) {
+					fail("DwmSetIconicThumbnail on proxy tab failed (hr=0x%x): taskbar cover card disabled", uint32(tabIconicHR))
+				}
+				if !tabRegistered {
+					fail("taskbar proxy tab was not registered with ITaskbarList3::RegisterTab")
+				}
+				if !a.taskbar.added {
+					fail("taskbar thumbnail toolbar buttons were not added to the proxy tab")
+				}
+				if a.taskbar.thumb.maxW != 200 || a.taskbar.thumb.maxH != 120 {
+					fail("WM_DWMSENDICONICTHUMBNAIL recorded %dx%d, want 200x120", a.taskbar.thumb.maxW, a.taskbar.thumb.maxH)
+				}
 
-			// 3. Taskbar thumbnail toolbar command dispatch check (Next, Prev, Like).
+				// Regression gate: TaskbarButtonCreated arriving after an initial
+				// RegisterTab (or after an Explorer restart) must cleanly unregister
+				// and re-register the proxy tab without failing with E_FAIL.
+				var reRegOK, reAddOK bool
+				runOnMainSync(func() {
+					if taskbarButtonCreatedMsg != 0 {
+						procSendMessageW.Call(hwnd, uintptr(taskbarButtonCreatedMsg), 0, 0)
+					}
+					reRegOK = a.taskbar.tabRegistered
+					reAddOK = a.taskbar.added
+				})
+				if !reRegOK || !reAddOK {
+					fail("after TaskbarButtonCreated: tabRegistered=%v added=%v, want true/true", reRegOK, reAddOK)
+				}
+
+				// Regression gate: hiding to tray unregisters the proxy tab cleanly,
+				// and showing the main window restores both registration and buttons.
+				var hiddenReg, restoredReg, restoredAdd bool
+				runOnMainSync(func() {
+					procSendMessageW.Call(hwnd, wmShowWindow, 0, 0)
+					hiddenReg = a.taskbar.tabRegistered
+					procSendMessageW.Call(hwnd, wmShowWindow, 1, 0)
+					restoredReg = a.taskbar.tabRegistered
+					restoredAdd = a.taskbar.added
+				})
+				if hiddenReg {
+					fail("proxy tab stayed registered after main window hide")
+				}
+				if !restoredReg || !restoredAdd {
+					fail("proxy tab did not restore after main window show: registered=%v added=%v", restoredReg, restoredAdd)
+				}
+			}
+
+			// 3. Taskbar thumbnail toolbar command dispatch check (Next, Prev, Like) via the proxy tab.
 			var afterNext, afterPrev int64
+			cmdTarget := tabHWND
+			if cmdTarget == 0 {
+				cmdTarget = hwnd
+			}
 			runOnMainSync(func() {
-				sendThumbBarClick(hwnd, 3) // Next
+				sendThumbBarClick(cmdTarget, 3) // Next
 				if cur := a.pl.Current(); cur != nil {
 					afterNext = cur.ID
 				}
-				sendThumbBarClick(hwnd, 1) // Prev
+				sendThumbBarClick(cmdTarget, 1) // Prev
 				if cur := a.pl.Current(); cur != nil {
 					afterPrev = cur.ID
 				}
-				sendThumbBarClick(hwnd, 4) // Like
+				sendThumbBarClick(cmdTarget, 4) // Like
 			})
 			if afterNext != 102 {
 				fail("taskbar Next button track ID = %d, want 102", afterNext)
