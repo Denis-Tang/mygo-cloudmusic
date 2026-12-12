@@ -31,6 +31,10 @@ type settings struct {
 	// PlaylistBackdrop shows a clean blurred cover backdrop behind playlist,
 	// daily recommendation, album, and Bilibili playlist headers.
 	PlaylistBackdrop bool `json:"playlistBackdrop"`
+	// TopEdgeStyle chooses how the top navigation area blends over scrolling
+	// pages: topEdgeMist (progressive blur & tinted mist) or topEdgeIslands
+	// (frameless canvas with floating Liquid Glass control capsules).
+	TopEdgeStyle string `json:"topEdgeStyle,omitempty"`
 	// Sidebar shows the sidebar of the pages; without it, the pages fill
 	// the window, and a button of the page top's brings the sidebar back.
 	Sidebar bool `json:"sidebar"`
@@ -86,7 +90,20 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", PlaylistBackdrop: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere}
+	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere}
+}
+
+// Top scroll edge visual styles selectable in Appearance settings.
+const (
+	topEdgeMist    = "mist"
+	topEdgeIslands = "islands"
+)
+
+func (s settings) topEdgeStyle() string {
+	if s.TopEdgeStyle == topEdgeIslands {
+		return topEdgeIslands
+	}
+	return topEdgeMist
 }
 
 // Where collecting a Bilibili playlist puts it.

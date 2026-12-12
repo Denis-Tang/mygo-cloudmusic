@@ -253,7 +253,8 @@ type app struct {
 	volumeOpen bool // the volume popover of the player bar shows
 	mutedFrom  float64
 
-	rowBars barState
+	rowBars    barState
+	headerBars barState
 	// drag, dragMove and dragGen are the sidebar row a group drags, where it
 	// would land, and the drops so far: see ui_dragrow.go.
 	drag        *dragCard
@@ -261,8 +262,12 @@ type app struct {
 	dragGen     int
 	dragDrops   []func()
 	dragSettled bool
-	// underTop says whether content has scrolled under the top bar.
-	underTop      bool
+	// underTop says whether content has scrolled under the top bar, and scrollY
+	// holds the continuous scroll distance in DIPs for progressive top edge effects.
+	underTop   bool
+	scrollY    float32
+	topMistTex topMistCache
+	navIsland  ui.Handle
 	barScrub      scrubState
 	npScrub       scrubState
 	backdropCache backdropCache // the backdrop of Now Playing, as last painted

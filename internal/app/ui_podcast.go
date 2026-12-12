@@ -209,9 +209,10 @@ func (a *app) podcastPage(c *ui.Context) {
 					a.introduction(c, desc)
 				}
 				ui.Row(c).Gap(10).Margin(10, 0, 0, 0).Children(func() {
-					if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
+					ours, playing := a.programQueueState(d.programs)
+					a.collectionPlayButton(c.Key("play"), "播放", ours, playing, func() {
 						a.playProgram(d, 0)
-					}
+					})
 					icon, label := iconPlus, "订阅"
 					if pod.Subed {
 						icon, label = iconCheck, "已订阅"

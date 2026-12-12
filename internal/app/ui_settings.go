@@ -42,7 +42,9 @@ func (a *app) settingsDialog(c *ui.Context) {
 // changed applies the settings everywhere and keeps them.
 func (a *app) changed() {
 	a.settings.save()
-	a.settings.applyAppearance()
+	if a.win != nil {
+		a.settings.applyAppearance()
+	}
 	if a.notch != nil {
 		a.notch.setEnabled(a.settings.Notch)
 	}
@@ -93,6 +95,20 @@ func (a *app) settingsView(c *ui.Context) {
 			})
 			row("歌单封面背景", "在歌单、每日推荐、专辑和哔哩哔哩歌单顶部柔和显示虚化封面背景", func() {
 				if ui.Switch(c.Key("playlist-backdrop"), &s.PlaylistBackdrop).Label("歌单封面背景").Changed() {
+					a.changed()
+				}
+			})
+			row("滚动顶栏样式", "渐进雾幕在顶部自然虚化融入背景；液态玻璃浮岛取消整行顶栏，仅在按钮周围凝结通透胶囊", func() {
+				i := 0
+				if s.topEdgeStyle() == topEdgeIslands {
+					i = 1
+				}
+				if segmented(c.Key("top-edge-style"), &i, "渐进雾幕", "液态玻璃浮岛") {
+					if i == 1 {
+						s.TopEdgeStyle = topEdgeIslands
+					} else {
+						s.TopEdgeStyle = topEdgeMist
+					}
 					a.changed()
 				}
 			})

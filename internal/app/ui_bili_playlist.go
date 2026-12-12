@@ -241,12 +241,10 @@ func (a *app) biliPlaylistHeader(c *ui.Context, pl *biliPlaylist) {
 			ui.Text(c, pl.Name).FontSize(headTitle).FontWeight(800).LetterSpacing(-0.6).MaxLines(2).LineHeight(1.2)
 			ui.Text(c, fmt.Sprintf("%d 首", len(pl.Items))).FontSize(15).TextColor(p.faint)
 			ui.Row(c).Wrap().Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				if pillButton(c.Key("bili-play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					if a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
+				ours, playing := a.queueState(tracks)
+				a.collectionPlayButton(c.Key("bili-play"), "播放", ours, playing, func() {
 					a.pl.PlayQueue(tracks, firstPlayable(tracks))
-				}
+				})
 				icon, label := iconCollect, "收藏"
 				switch {
 				case pl.Cloud != 0:
@@ -257,12 +255,11 @@ func (a *app) biliPlaylistHeader(c *ui.Context, pl *biliPlaylist) {
 				if pillButton(c.Key("bili-collect"), icon, label, p.hover.Over(p.bg), p.text).Clicked() {
 					a.collectBiliPlaylist(pl)
 				}
-				if pillButton(c.Key("bili-shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					if !a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
-					a.pl.PlayQueue(tracks, firstPlayable(tracks))
-				}
+				a.collectionShuffleButton(c.Key("bili-shuffle"), ours, func() {
+					a.playShuffled(tracks, ours, func(start int) {
+						a.pl.PlayQueue(tracks, start)
+					})
+				})
 				// The rest of what may be done is under the pointer's three
 				// dots, rather than a row of buttons beside the play ones.
 				more := iconButton(c.Key("bili-more"), iconMore, 18, p.text, "更多操作")

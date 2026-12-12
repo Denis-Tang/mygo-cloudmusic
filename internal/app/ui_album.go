@@ -87,12 +87,10 @@ func (a *app) albumHeader(c *ui.Context, al *netease.AlbumProfile) {
 				a.introduction(c, d)
 			}
 			ui.Row(c).Wrap().Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					if a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
+				ours, playing := a.queueState(al.Songs)
+				a.collectionPlayButton(c.Key("play"), "播放", ours, playing, func() {
 					a.pl.PlayQueue(al.Songs, firstPlayable(al.Songs))
-				}
+				})
 				icon, label := iconCollect, "收藏专辑"
 				if a.albumCollected(al.ID) {
 					icon, label = iconCheck, "取消收藏专辑"

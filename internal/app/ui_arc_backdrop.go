@@ -22,8 +22,13 @@ type arcCacheKey struct {
 	dark bool
 }
 
+type arcBackdropEntry struct {
+	bmp  *ui.Bitmap
+	tint ui.Color
+}
+
 type arcBackdropCache struct {
-	items   map[arcCacheKey]*ui.Bitmap
+	items   map[arcCacheKey]arcBackdropEntry
 	order   []arcCacheKey
 	animKey string
 	startAt time.Time
@@ -94,7 +99,8 @@ func (a *app) attachArcBackdrop(host ui.Element, c *ui.Context) {
 		return
 	}
 	art := a.art.get(netease.Sized(url, 600), true)
-	bmp := a.arcBitmapFor(art, a.pal.dark)
+	entry := a.arcEntryFor(art, a.pal.dark)
+	bmp := entry.bmp
 	if bmp == nil {
 		if a.arcCache != nil {
 			a.arcCache.animKey = ""
@@ -111,6 +117,13 @@ func (a *app) attachArcBackdrop(host ui.Element, c *ui.Context) {
 	}
 	startAt := a.arcCache.startAt
 	reduceMotion := c.Preferences().ReduceMotion
+	// Gracefully ease the pinned backdrop down as the hero scrolls out of view
+	// so deep track lists breathe without harsh contrast against the top edge.
+	retreatFloor := 0.36
+	if a.settings.topEdgeStyle() == topEdgeIslands {
+		retreatFloor = 0.42
+	}
+	scrollFade := 1.0 - (1.0-retreatFloor)*arcSmoothstep(60, 260, float64(a.scrollY))
 
 	_, winH := c.Size()
 	h := max(460, min(winH*0.62, 540))
@@ -133,13 +146,14 @@ func (a *app) attachArcBackdrop(host ui.Element, c *ui.Context) {
 				prog = 1
 			}
 		}
-		if prog <= 0.002 {
+		alpha := prog * scrollFade
+		if alpha <= 0.002 {
 			return
 		}
 		dst := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: min(r.H, h)}
 		opts := ui.ImageOptions{}
-		if prog < 0.999 {
-			opts.Tint = ui.RGBA(255, 255, 255, float32(prog))
+		if alpha < 0.999 {
+			opts.Tint = ui.RGBA(255, 255, 255, float32(alpha))
 		}
 		if prog < 0.999 {
 			sc := float32(1.04 - 0.04*prog)
@@ -154,28 +168,44 @@ func (a *app) attachArcBackdrop(host ui.Element, c *ui.Context) {
 	})
 }
 
-func (a *app) arcBitmapFor(art *artwork, dark bool) *ui.Bitmap {
+// arcBackdropTint returns the OKLCH cover-harmonized top mist color matching
+// the active page's cover backdrop, or the page's plain background when no
+// cover backdrop is showing.
+func (a *app) arcBackdropTint() ui.Color {
+	url, ok := a.arcBackdropCoverURL()
+	if !ok || url == "" {
+		return a.pal.bg
+	}
+	art := a.art.get(netease.Sized(url, 600), true)
+	entry := a.arcEntryFor(art, a.pal.dark)
+	if entry.bmp == nil || entry.tint.A == 0 {
+		return a.pal.bg
+	}
+	return entry.tint
+}
+
+func (a *app) arcEntryFor(art *artwork, dark bool) arcBackdropEntry {
 	if art == nil || art.arcImg == nil {
-		return nil
+		return arcBackdropEntry{}
 	}
 	if a.arcCache == nil {
-		a.arcCache = &arcBackdropCache{items: map[arcCacheKey]*ui.Bitmap{}}
+		a.arcCache = &arcBackdropCache{items: map[arcCacheKey]arcBackdropEntry{}}
 	}
 	key := arcCacheKey{src: art.arcImg, dark: dark}
-	if bmp, ok := a.arcCache.items[key]; ok {
-		return bmp
+	if entry, ok := a.arcCache.items[key]; ok {
+		return entry
 	}
-	rgba := renderCleanBackdrop(art.arcImg, dark)
-	bmp := ui.NewBitmap(rgba)
+	rgba, tint := renderCleanBackdropWithTint(art.arcImg, dark)
+	entry := arcBackdropEntry{bmp: ui.NewBitmap(rgba), tint: tint}
 	const maxCached = 12
 	if len(a.arcCache.order) >= maxCached {
 		evict := a.arcCache.order[0]
 		a.arcCache.order = a.arcCache.order[1:]
 		delete(a.arcCache.items, evict)
 	}
-	a.arcCache.items[key] = bmp
+	a.arcCache.items[key] = entry
 	a.arcCache.order = append(a.arcCache.order, key)
-	return bmp
+	return entry
 }
 
 // --- Perceptual OKLCH color math (Björn Ottosson's OKLab) ---
@@ -428,6 +458,11 @@ func buildLumaField(src *image.RGBA, radius, passes int) *image.RGBA {
 // silhouette extracted from the cover's tonal structure, avoiding muddy
 // complementary-color mixing while keeping subtle cover shapes recognizable.
 func renderCleanBackdrop(src *image.RGBA, dark bool) *image.RGBA {
+	img, _ := renderCleanBackdropWithTint(src, dark)
+	return img
+}
+
+func renderCleanBackdropWithTint(src *image.RGBA, dark bool) (*image.RGBA, ui.Color) {
 	const (
 		texW = 720
 		texH = 340
@@ -441,6 +476,19 @@ func renderCleanBackdrop(src *image.RGBA, dark bool) *image.RGBA {
 	)
 
 	pal := extractCleanPalette(src)
+	var tr, tg, tb float64
+	if dark {
+		tr, tg, tb = oklchToSRGB(oklchColor{L: 0.185, C: pal.chroma * 0.042, H: pal.h1})
+	} else {
+		L := 0.928
+		C := pal.chroma * 0.034
+		if pal.chroma < 0.05 {
+			L = 0.935
+			C = 0.005
+		}
+		tr, tg, tb = oklchToSRGB(oklchColor{L: L, C: C, H: pal.h1})
+	}
+	harmTint := ui.RGB(uint8(math.Round(tr*255)), uint8(math.Round(tg*255)), uint8(math.Round(tb*255)))
 	lumaBlurred := buildLumaField(src, 3, 3)
 	out := image.NewRGBA(image.Rect(0, 0, texW, texH))
 
@@ -514,7 +562,7 @@ func renderCleanBackdrop(src *image.RGBA, dark bool) *image.RGBA {
 			out.Pix[off+3] = uint8(math.Round(alpha * 255))
 		}
 	}
-	return out
+	return out, harmTint
 }
 
 func solveQuadBezierT(x0, x1, x2, x float64) float64 {

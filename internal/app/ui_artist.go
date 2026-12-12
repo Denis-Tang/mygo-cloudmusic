@@ -360,18 +360,15 @@ func (a *app) artistHeader(c *ui.Context, d *artistData) {
 				a.introduction(c, d)
 			}
 			ui.Row(c).Wrap().Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					if a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
+				ours, playing := a.queueState(songs)
+				a.collectionPlayButton(c.Key("play"), "播放", ours, playing, func() {
 					a.pl.PlayQueue(songs, firstPlayable(songs))
-				}
-				if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					if !a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
-					a.pl.PlayQueue(songs, firstPlayable(songs))
-				}
+				})
+				a.collectionShuffleButton(c.Key("shuffle"), ours, func() {
+					a.playShuffled(songs, ours, func(start int) {
+						a.pl.PlayQueue(songs, start)
+					})
+				})
 				icon, label := iconPlus, "关注"
 				if ar.Followed {
 					icon, label = iconCheck, "已关注"

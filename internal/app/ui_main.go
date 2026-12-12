@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
 	"netease-music-mygo/internal/diag"
@@ -621,72 +620,18 @@ func topBar(c *ui.Context) float32 {
 const topBarHeight = 40
 
 // startMark marks where a page's content starts, first in what scrolls:
-// once it has moved up, content is under the bar at the top.
+// once it has moved up, content is under the bar at the top, and scrollY
+// records the exact distance scrolled in DIPs.
 func (a *app) startMark(c *ui.Context) {
 	b := ui.Box(c.Key("start-mark")).Height(0).Bounds()
 	if b.W > 0 {
 		top, _ := a.insets(c)
-		a.underTop = b.Y < top+pageGap-0.5
-	}
-}
-
-// edgeShown returns how much of a scroll edge shows over el: fully while
-// content is under its bar, and none at rest, as AppKit shows its edges.
-func edgeShown(el ui.Element, under bool) float32 {
-	target := float32(0)
-	if under {
-		target = 1
-	}
-	return el.AnimateTo("shown", target, ui.Animation{Duration: 180 * time.Millisecond})
-}
-
-// pageTop is the strip over the top of a page, frosting what scrolls under
-// it as macOS 26's hard scroll edge does: it drags the window, and holds
-// the back button once there is a page to go back to.
-func (a *app) pageTop(c *ui.Context) {
-	top, _ := a.insets(c)
-	edge := ui.Box(c.Key("top-edge")).Absolute().Top(0).Left(0).Right(0).Height(top).DragWindow().
-		Material(glass.ScrollEdge{Hard: true, Background: a.pal.bg})
-	edge.Opacity(edgeShown(edge, a.underTop))
-	ui.Row(c.Key("top-account")).Absolute().Top(sidebarPad).Right(windowControlsRight(c) + sidebarPad).Height(topBarHeight).AlignItems(ui.Center).Children(func() {
-		a.accountRow(c)
-	})
-	if len(a.history) > 0 || len(a.forward) > 0 {
-		left := a.pagePadX(c) - 17 // center the 34-point back button on the content edge
-		if !a.settings.Sidebar {
-			left = sidebarLogoLeft + sidebarLogoWidth + sidebarLogoGap // the same gap after the logo as the search field
+		y := (top + pageGap) - b.Y
+		if y < 0 {
+			y = 0
 		}
-		ui.Row(c.Key("nav-history")).Absolute().Top(sidebarPad).Left(left).Height(topBarHeight).AlignItems(ui.Center).Gap(2).
-			Transition(ui.ElementTransition{
-				Animation: &ui.Snappy,
-				Colors:    true,
-				Enter:     &ui.Motion{X: -6, Scale: 0.92},
-				Exit:      &ui.Motion{X: -4, Scale: 0.94},
-			}).Children(func() {
-			back := iconButton(c.Key("back"), iconBack, 18, a.pal.muted, "返回").Disabled(len(a.history) == 0)
-			backAlpha := float32(1)
-			if len(a.history) == 0 {
-				backAlpha = 0.35
-			}
-			if op := back.AnimateTo("disabled-opacity", backAlpha, ui.Animation{Duration: 150 * time.Millisecond}); op < 1 {
-				back.Opacity(op)
-			}
-			if back.Clicked() {
-				a.back()
-			}
-			if len(a.forward) > 0 {
-				fwd := iconButton(c.Key("forward"), iconForward, 18, a.pal.muted, "前进").
-					Transition(ui.ElementTransition{
-						Animation: &ui.Snappy,
-						Colors:    true,
-						Enter:     &ui.Motion{X: -6, Scale: 0.9},
-						Exit:      &ui.Motion{X: -4, Scale: 0.92},
-					})
-				if fwd.Clicked() {
-					a.goForward()
-				}
-			}
-		})
+		a.scrollY = y
+		a.underTop = y > 0.5
 	}
 }
 
@@ -701,6 +646,7 @@ func (a *app) content(c *ui.Context) {
 	}
 	// Pages mark where their content is, as they scroll.
 	a.underTop = false
+	a.scrollY = 0
 	enter := &ui.Motion{Y: 6}
 	if a.route.page == pageFM {
 		// Full-pane aurora backdrop fades in flush with all four edges.

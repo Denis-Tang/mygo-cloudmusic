@@ -540,18 +540,18 @@ func (a *app) dailyPage(c *ui.Context) {
 				}
 				ui.Text(c, fmt.Sprintf("%d 首 · %s", len(songs), a.dailyBlurb())).FontSize(16).TextColor(p.faint)
 				ui.Row(c).Gap(10).Margin(8, 0, 0, 0).Children(func() {
-					if pillButton(c.Key("play"), iconPlay, "播放全部", p.accent, p.onAccent).Clicked() {
-						if a.pl.Shuffle() {
-							a.pl.ToggleShuffle()
-						}
-						a.playDaily(songs, firstPlayable(songs))
+					ours, playing := a.dailyPlaying()
+					if !ours {
+						ours, playing = a.queueState(songs)
 					}
-					if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-						if !a.pl.Shuffle() {
-							a.pl.ToggleShuffle()
-						}
+					a.collectionPlayButton(c.Key("play"), "播放全部", ours, playing, func() {
 						a.playDaily(songs, firstPlayable(songs))
-					}
+					})
+					a.collectionShuffleButton(c.Key("shuffle"), ours, func() {
+						a.playShuffled(songs, ours, func(start int) {
+							a.playDaily(songs, start)
+						})
+					})
 				})
 			})
 		})

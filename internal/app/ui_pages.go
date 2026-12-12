@@ -415,18 +415,15 @@ func (a *app) playlistHeader(c *ui.Context, pl *netease.Playlist) {
 				a.introduction(c, d)
 			}
 			ui.Row(c).Wrap().Gap(10).Margin(10, 0, 0, 0).Children(func() {
-				if pillButton(c.Key("play"), iconPlay, "播放", p.accent, p.onAccent).Clicked() {
-					if a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
+				ours, playing := a.queueState(pl.Tracks)
+				a.collectionPlayButton(c.Key("play"), "播放", ours, playing, func() {
 					a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
-				}
-				if pillButton(c.Key("shuffle"), iconShuffle, "随机播放", p.hover.Over(p.bg), p.text).Clicked() {
-					if !a.pl.Shuffle() {
-						a.pl.ToggleShuffle()
-					}
-					a.pl.PlayQueue(pl.Tracks, firstPlayable(pl.Tracks))
-				}
+				})
+				a.collectionShuffleButton(c.Key("shuffle"), ours, func() {
+					a.playShuffled(pl.Tracks, ours, func(start int) {
+						a.pl.PlayQueue(pl.Tracks, start)
+					})
+				})
 				if mine := a.editable(pl.ID); mine != nil {
 					more := iconButton(c.Key("more"), iconMore, 18, p.muted, "更多")
 					a.playlistMenu(c.Key("playlist-more"), more, mine, true)
@@ -478,6 +475,7 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 	// Rows out of view are not built, their marks with them: a list
 	// scrolled away from its start or end has content under the bars.
 	a.underTop = true
+	a.scrollY = 260
 	rows := len(tracks) + 1 + len(footer)
 	ui.List(c.Key(keyOf(a.route)), &a.trackList, rows, func(i int) {
 		if i == 0 {
