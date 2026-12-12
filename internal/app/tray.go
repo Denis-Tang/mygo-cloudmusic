@@ -117,6 +117,7 @@ func (a *app) trayMenu() *mygo.Menu {
 		{Label: "上一首", Click: run(func() { a.pl.Prev() })},
 		{Label: "喜欢/取消喜欢", Click: run(a.likeCurrent)},
 		mygo.Separator(),
+		{Label: "界面…", Click: run(front(a.openAppearance))},
 		{Label: "设置…", Click: run(front(a.openSettings))},
 		{Label: "检查更新…", Click: run(front(checkForUpdates))},
 		mygo.Separator(),

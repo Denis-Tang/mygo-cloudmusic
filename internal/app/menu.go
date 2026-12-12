@@ -21,6 +21,7 @@ func (a *app) setMenu() {
 		{Role: mygo.RoleAbout, Label: "关于" + name},
 		{Label: "检查更新…", Click: run(checkForUpdates)},
 		mygo.Separator(),
+		{Label: "界面…", Click: run(a.openAppearance)},
 		{Label: "设置…", Accelerator: "CmdOrCtrl+,", Click: run(a.openSettings)},
 		mygo.Separator(),
 	}

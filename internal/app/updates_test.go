@@ -14,13 +14,15 @@ import (
 
 // Small dialogs close on outside clicks; settings stay centered when their heading is dragged.
 func TestSmallDialogsDismiss(t *testing.T) {
-	for _, name := range []string{"settings", "login", "collect", "name", "delete"} {
+	for _, name := range []string{"settings", "appearance", "login", "collect", "name", "delete"} {
 		t.Run(name, func(t *testing.T) {
 			a := newTestApp()
 			a.settings = defaultSettings()
 			switch name {
 			case "settings":
 				a.settingsOpen = true
+			case "appearance":
+				a.appearanceOpen = true
 			case "login":
 				a.login.open = true
 			case "collect":
@@ -34,23 +36,27 @@ func TestSmallDialogsDismiss(t *testing.T) {
 			tt.Frame()
 			tt.Advance(time.Second)
 			tt.Frame()
-			if name == "settings" {
-				r, ok := tt.Find("设置")
+			if name == "settings" || name == "appearance" {
+				label := "设置"
+				if name == "appearance" {
+					label = "界面"
+				}
+				r, ok := tt.Find(label)
 				if !ok || r.X+r.W/2 != 600 || r.Y+r.H/2 != 400 {
-					t.Fatalf("settings bounds = %+v", r)
+					t.Fatalf("%s bounds = %+v", name, r)
 				}
 				tt.Press(r.X+60, r.Y+28)
 				tt.Move(r.X+180, r.Y+100)
 				tt.Release(r.X+180, r.Y+100)
 				tt.Frame()
-				moved, _ := tt.Find("设置")
+				moved, _ := tt.Find(label)
 				if moved != r {
-					t.Fatalf("settings moved from %+v to %+v", r, moved)
+					t.Fatalf("%s moved from %+v to %+v", name, r, moved)
 				}
 			}
 			tt.ClickAt(20, 300)
 			tt.Frame()
-			if a.settingsOpen || a.login.open || a.collecting.open || a.naming.open || a.deleting.open {
+			if a.settingsOpen || a.appearanceOpen || a.login.open || a.collecting.open || a.naming.open || a.deleting.open {
 				t.Fatal("outside click left the dialog open")
 			}
 		})

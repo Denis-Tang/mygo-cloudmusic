@@ -132,7 +132,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.npActiveAt = ev.Time
 		return rested && ev.Kind == ui.InputPointerMove
 	})
-	if !a.settingsOpen && !c.Focused(a.searchBox) {
+	if !a.settingsOpen && !a.appearanceOpen && !c.Focused(a.searchBox) {
 		// Space plays and pauses wherever the focus is, as in Music. On
 		// the container around everything, it comes before a button the
 		// pointer focused, which would take Space as a click; on the
@@ -233,6 +233,7 @@ func (a *app) viewBody(c *ui.Context) {
 	a.biliLoginDialog(c)
 	a.biliImportDialog(c)
 	a.deletePlaylistDialog(c)
+	a.appearanceDialog(c)
 	a.settingsDialog(c)
 	a.windowControls(c)
 	if a.toast != "" {

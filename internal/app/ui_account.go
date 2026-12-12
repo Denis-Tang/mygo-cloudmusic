@@ -376,6 +376,10 @@ func (a *app) accountMenu(c *ui.Context, row ui.Element) {
 					checkForUpdates()
 				}
 			}
+			if a.menuItem(c, iconAppearance, "界面…", "").Clicked() {
+				a.accountOpen = false
+				a.openAppearance()
+			}
 			if a.menuItem(c, iconSettings, "设置…", shortcut).Clicked() {
 				a.accountOpen = false
 				a.openSettings()

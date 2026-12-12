@@ -269,17 +269,17 @@ func TestTopEdgeControlsRemainClickableAcrossExtremeCovers(t *testing.T) {
 	}
 }
 
-// Switching the top scroll edge style in Settings updates settings live and
+// Switching the top scroll edge style in Appearance updates settings live and
 // changes the rendered top edge mode.
 func TestTopEdgeSettingSwitchesLive(t *testing.T) {
 	a, tt := setupTopEdgeTestApp(topEdgeMist, false, true, color.RGBA{122, 125, 130, 255})
-	a.settingsOpen = true
+	a.appearanceOpen = true
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
 	if err := tt.Click("液态玻璃浮岛"); err != nil {
-		t.Fatalf("settings missing 液态玻璃浮岛 option: %v", err)
+		t.Fatalf("appearance missing 液态玻璃浮岛 option: %v", err)
 	}
 	tt.Frame()
 	if a.settings.TopEdgeStyle != topEdgeIslands {
@@ -287,7 +287,7 @@ func TestTopEdgeSettingSwitchesLive(t *testing.T) {
 	}
 
 	if err := tt.Click("渐进雾幕"); err != nil {
-		t.Fatalf("settings missing 渐进雾幕 option: %v", err)
+		t.Fatalf("appearance missing 渐进雾幕 option: %v", err)
 	}
 	tt.Frame()
 	if a.settings.TopEdgeStyle != topEdgeMist {
@@ -352,9 +352,9 @@ func TestTopEdgeVisualAuditFrames(t *testing.T) {
 		save(s.name, tt.Image())
 	}
 
-	// Settings dialog audit shot.
+	// Appearance dialog audit shot.
 	a, tt := setupTopEdgeTestApp(topEdgeMist, false, true, color.RGBA{122, 125, 130, 255})
-	a.settingsOpen = true
+	a.appearanceOpen = true
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
