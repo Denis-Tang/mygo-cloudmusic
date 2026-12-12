@@ -66,11 +66,12 @@ func (a *app) boot() {
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
 	a.profile = prof
+	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
+	a.likedPrograms, a.askedPrograms = nil, nil
+	a.syncTaskbar()
 	// Playback picks up where it was left, once the session that lets
 	// the listener play their songs is back.
 	a.restoreSession()
-	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
-	a.likedPrograms, a.askedPrograms = nil, nil
 	a.collected, a.collectedLoaded, a.collectedLoading, a.collectedErr = nil, false, false, ""
 	// What the listener may play, and follows, changed: load the pages
 	// again.

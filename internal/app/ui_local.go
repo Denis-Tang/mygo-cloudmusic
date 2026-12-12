@@ -3,7 +3,6 @@ package app
 import (
 	"path/filepath"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -12,23 +11,6 @@ import (
 	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
-
-// localScheme is how a cover of a track on this machine is named, for the
-// artwork cache to read from the disk rather than the network.
-const localScheme = "file://"
-
-// fileURL names the image at path, as a cover's URL.
-func fileURL(path string) string {
-	return localScheme + strings.ReplaceAll(filepath.ToSlash(path), "%", "%25")
-}
-
-// coverPath returns the file an image URL of this machine names.
-func coverPath(u string) (string, bool) {
-	if !strings.HasPrefix(u, localScheme) {
-		return "", false
-	}
-	return filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(u, localScheme), "%25", "%")), true
-}
 
 // loadLibrary reads the music folders again, on a goroutine, and shows what
 // it found once read.
@@ -70,7 +52,7 @@ func localTracks(lib *local.Library) []netease.Track {
 func localTrack(t local.Track) netease.Track {
 	pic := ""
 	if t.Cover != "" {
-		pic = fileURL(t.Cover)
+		pic = local.CoverURL(t.Cover)
 	}
 	return netease.Track{
 		ID:       t.ID,

@@ -6,13 +6,29 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"os"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"golang.org/x/image/draw"
 
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
+)
+
+var (
+	taskbarCoverAsync   = func(fn func()) { go fn() }
+	taskbarInvalidate   = func(hwnd uintptr) { procDwmInvalidateIconicBitmaps.Call(hwnd) }
+	taskbarSubmitBitmap = func(hwnd uintptr, bitmap *image.RGBA) bool {
+		hbmp := taskbarHBitmap(bitmap)
+		if hbmp == 0 {
+			return false
+		}
+		hr, _, _ := procDwmSetIconicThumbnail.Call(hwnd, hbmp, 0)
+		procDeleteObject.Call(hbmp)
+		return !taskbarFailed(hr)
+	}
 )
 
 // The taskbar's square cover card lives on a hidden top-level proxy window
@@ -138,7 +154,8 @@ func ensureTaskbarTabClass() bool {
 type taskbarThumbnail struct {
 	hwnd   uintptr // hidden proxy tab HWND
 	main   uintptr // real application main HWND
-	url    string
+	gen    int
+	decode bool
 	cover  image.Image
 	maxW   int
 	maxH   int
@@ -221,50 +238,44 @@ func (t *taskbarThumbnail) copyIcons() {
 	}
 }
 
-func (t *taskbarThumbnail) setTitle(title string) {
-	if t.hwnd == 0 {
+// show clears the previous selection's cover before accepting the current
+// player's artwork. Only a cued track needs its own file or network read.
+func (t *taskbarThumbnail) show(a *app, tr *netease.Track) {
+	if t.hwnd == 0 || t.failed {
 		return
 	}
-	if p, err := syscall.UTF16PtrFromString(title); err == nil {
-		procSetWindowTextW.Call(t.hwnd, uintptr(unsafe.Pointer(p)))
-	}
-}
-
-// show follows the track: the cover loads in the background, and DWM refreshes
-// the taskbar card once it arrives.
-func (t *taskbarThumbnail) show(tr *netease.Track) {
-	url := ""
-	if tr != nil && tr.Album.PicURL != "" {
-		url = netease.Sized(tr.Album.PicURL, 600)
-	}
-	if url == t.url {
-		return
-	}
-	t.url = url
-	if url == "" {
+	gen, cover, cued := a.pl.Cover()
+	if t.gen != gen {
+		t.gen, t.decode = gen, false
 		t.cover = nil
 		t.refresh()
+	}
+	if t.decode || tr == nil || len(cover) == 0 && (!cued || tr.Album.PicURL == "") {
 		return
 	}
-	if t.failed {
-		return
-	}
-	go func() {
-		img, err := fetchImage(url)
-		if a := taskbarApp; a != nil && a.post != nil {
-			a.post(func() {
-				if url != t.url {
-					return
+	t.decode = true
+	pic, post := tr.Album.PicURL, a.post
+	taskbarCoverAsync(func() {
+		var img image.Image
+		switch {
+		case len(cover) > 0:
+			img, _ = decodeImage(cover)
+		default:
+			if path, ok := local.CoverPath(pic); ok {
+				if data, err := os.ReadFile(path); err == nil {
+					img, _ = decodeImage(data)
 				}
-				if err == nil {
-					t.cover = img
-				} else {
-					t.cover = nil
-				}
-				t.refresh()
-			})
+			} else {
+				img, _ = fetchImage(netease.Sized(pic, 600))
+			}
 		}
-	}()
+		post(func() {
+			if t.hwnd != 0 && gen == t.gen && img != nil {
+				t.cover = img
+				t.refresh()
+			}
+		})
+	})
 }
 
 // refresh invalidates DWM's cached thumbnail and pushes an updated bitmap if
@@ -273,7 +284,7 @@ func (t *taskbarThumbnail) refresh() {
 	if t.hwnd == 0 || t.failed {
 		return
 	}
-	procDwmInvalidateIconicBitmaps.Call(t.hwnd)
+	taskbarInvalidate(t.hwnd)
 	if t.maxW > 0 && t.maxH > 0 {
 		if w, h := taskbarCardSize(t.maxW, t.maxH); w > 0 {
 			t.set(w, h)
@@ -285,13 +296,7 @@ func (t *taskbarThumbnail) set(w, h int) bool {
 	if t.hwnd == 0 || t.failed || w <= 0 || h <= 0 {
 		return false
 	}
-	hbmp := taskbarHBitmap(taskbarCard(w, h, t.cover, taskbarCardBackground))
-	if hbmp == 0 {
-		return false
-	}
-	hr, _, _ := procDwmSetIconicThumbnail.Call(t.hwnd, hbmp, 0)
-	procDeleteObject.Call(hbmp)
-	return !taskbarFailed(hr)
+	return taskbarSubmitBitmap(t.hwnd, taskbarCard(w, h, t.cover, taskbarCardBackground))
 }
 
 func (t *taskbarThumbnail) reply(lParam uintptr) {
@@ -315,7 +320,7 @@ func (t *taskbarThumbnail) close() {
 	}
 	t.main = 0
 	t.maxW, t.maxH = 0, 0
-	t.url = ""
+	t.gen, t.decode = 0, false
 	t.cover = nil
 }
 

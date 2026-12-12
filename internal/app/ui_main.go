@@ -95,9 +95,6 @@ func (a *app) view(c *ui.Context) {
 }
 
 func (a *app) viewBody(c *ui.Context) {
-	// A slice of a video ends where its tracklist says, and what follows
-	// begins there.
-	a.pl.CheckSliceEnd()
 	t := *c.Theme()
 	a.pal = paletteFor(&t)
 	p := a.pal

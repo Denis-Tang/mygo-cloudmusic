@@ -122,11 +122,16 @@ type taskbarControls struct {
 	ready         bool
 	added         bool
 	failed        bool
-	tryAt         time.Time
+	hidden        bool
+	stopRetry     func()
+	retryGen      int
 	state         taskbarState
 	iconSize      int
 	icons         taskbarIcons
-	title         string
+	mainTitle     string
+	mainTitled    bool
+	proxyTitle    string
+	proxyTitled   bool
 	thumb         taskbarThumbnail
 }
 
@@ -134,6 +139,33 @@ var (
 	taskbarApp              *app
 	taskbarButtonCreatedMsg uint32
 	taskbarSubclassCallback = syscall.NewCallback(taskbarWindowProc)
+	taskbarCOM              = comCall
+	taskbarWriteMainTitle   = func(a *app, title string) bool {
+		if a.win == nil {
+			return false
+		}
+		a.win.SetTitle(title)
+		return true
+	}
+	taskbarWriteProxyTitle = func(hwnd uintptr, title string) bool {
+		p, err := syscall.UTF16PtrFromString(title)
+		if err != nil {
+			return false
+		}
+		written, _, _ := procSetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(p)))
+		return written != 0
+	}
+	taskbarSubmitButtons = func(list, target uintptr, added bool, buttons []taskbarButton) bool {
+		method := taskbarAddButtons
+		if added {
+			method = taskbarUpdateButtons
+		}
+		return !taskbarFailed(taskbarCOM(list, method, target, uintptr(len(buttons)), uintptr(unsafe.Pointer(&buttons[0]))))
+	}
+	taskbarRetryAfter = func(delay time.Duration, fn func()) func() {
+		timer := time.AfterFunc(delay, fn)
+		return func() { timer.Stop() }
+	}
 )
 
 func (t *taskbarControls) init(hwnd uintptr, a *app) {
@@ -170,14 +202,13 @@ func (t *taskbarControls) refresh() {
 	if t.app == nil {
 		return
 	}
-	tr := t.app.pl.Current()
-	t.setTitle(tr)
 	t.thumb.copyIcons()
-	t.tryAt = time.Time{}
+	t.cancelRetry()
 	t.ready = false
-	playing := tr != nil && t.app.pl.Playing()
-	liked := tr != nil && t.app.isLiked(tr)
-	t.sync(tr, playing, liked)
+	if !t.tabRegistered {
+		t.proxyTitled = false
+	}
+	t.app.syncTaskbar()
 }
 
 // taskbarTitle formats the OS window title: "<track> - <app>" while a track
@@ -198,24 +229,30 @@ func taskbarTitle(tr *netease.Track) string {
 // setTitle follows the track with the window's title, shown in Alt+Tab,
 // Task View and the taskbar preview header.
 func (t *taskbarControls) setTitle(tr *netease.Track) {
-	if t.app == nil || t.app.win == nil {
-		return
-	}
 	title := taskbarTitle(tr)
-	if title == t.title {
-		return
+	if (!t.mainTitled || title != t.mainTitle) && taskbarWriteMainTitle(t.app, title) {
+		t.mainTitle, t.mainTitled = title, true
 	}
-	t.title = title
-	t.app.win.SetTitle(title)
-	t.thumb.setTitle(title)
+	if t.thumb.hwnd != 0 && (!t.proxyTitled || title != t.proxyTitle) {
+		if taskbarWriteProxyTitle(t.thumb.hwnd, title) {
+			t.proxyTitle, t.proxyTitled = title, true
+		}
+	}
 }
 
 func (t *taskbarControls) sync(tr *netease.Track, playing, liked bool) {
 	if t.hwnd == 0 || t.app == nil {
 		return
 	}
+	t.thumb.show(t.app, tr)
 	t.setTitle(tr)
-	t.thumb.show(tr)
+	t.submit(tr, playing, liked, true)
+}
+
+func (t *taskbarControls) submit(tr *netease.Track, playing, liked, retry bool) {
+	if t.hidden {
+		return
+	}
 	if t.list == 0 {
 		if t.failed {
 			return
@@ -235,18 +272,42 @@ func (t *taskbarControls) sync(tr *netease.Track, playing, liked bool) {
 	if t.ready && t.state.valid && t.state.id == tr.ID && t.state.playing == playing && t.state.liked == liked {
 		return
 	}
-	if !t.ready && time.Since(t.tryAt) < 400*time.Millisecond {
+	if t.stopRetry != nil {
 		return
 	}
-	t.tryAt = time.Now()
-	if !t.apply(tr, playing, liked) {
-		// The button may not be there yet; the next frame or Explorer's
-		// message tries again.
+	if !t.apply(playing, liked) {
 		t.ready = false
+		if retry {
+			t.scheduleRetry()
+		}
 		return
 	}
 	t.ready = true
 	t.state = taskbarState{valid: true, id: tr.ID, playing: playing, liked: liked}
+}
+
+func (t *taskbarControls) cancelRetry() {
+	t.retryGen++
+	if t.stopRetry != nil {
+		t.stopRetry()
+		t.stopRetry = nil
+	}
+}
+
+func (t *taskbarControls) scheduleRetry() {
+	t.cancelRetry()
+	gen, a := t.retryGen, t.app
+	post := a.post
+	t.stopRetry = taskbarRetryAfter(400*time.Millisecond, func() {
+		post(func() {
+			if gen != t.retryGen {
+				return
+			}
+			t.cancelRetry()
+			tr := a.pl.Current()
+			t.submit(tr, a.pl.Playing(), tr != nil && a.isLiked(tr), false)
+		})
+	})
 }
 
 func (t *taskbarControls) ensureList() {
@@ -271,8 +332,8 @@ func (t *taskbarControls) ensureList() {
 		t.failed = true
 		return
 	}
-	if taskbarFailed(comCall(list, taskbarListInit)) {
-		comCall(list, taskbarListRelease)
+	if taskbarFailed(taskbarCOM(list, taskbarListInit)) {
+		taskbarCOM(list, taskbarListRelease)
 		t.failed = true
 		return
 	}
@@ -288,13 +349,13 @@ func (t *taskbarControls) ensureTabRegistered() {
 			return
 		}
 	}
-	if taskbarFailed(comCall(t.list, taskbarRegisterTab, t.thumb.hwnd, t.hwnd)) {
+	if taskbarFailed(taskbarCOM(t.list, taskbarRegisterTab, t.thumb.hwnd, t.hwnd)) {
 		return
 	}
-	comCall(t.list, taskbarSetTabOrder, t.thumb.hwnd, 0)
-	comCall(t.list, taskbarSetTabActive, t.thumb.hwnd, t.hwnd, 0)
+	taskbarCOM(t.list, taskbarSetTabOrder, t.thumb.hwnd, 0)
+	taskbarCOM(t.list, taskbarSetTabActive, t.thumb.hwnd, t.hwnd, 0)
 	if t.hasList4 {
-		comCall(t.list, taskbarSetTabProperties, t.thumb.hwnd, stpfUseAppPeekAlways)
+		taskbarCOM(t.list, taskbarSetTabProperties, t.thumb.hwnd, stpfUseAppPeekAlways)
 	}
 	t.tabRegistered = true
 	t.added = false
@@ -304,11 +365,13 @@ func (t *taskbarControls) ensureTabRegistered() {
 
 func (t *taskbarControls) unregisterTab() {
 	if t.tabRegistered && t.list != 0 && t.thumb.hwnd != 0 {
-		comCall(t.list, taskbarUnregisterTab, t.thumb.hwnd)
+		taskbarCOM(t.list, taskbarUnregisterTab, t.thumb.hwnd)
 	}
 	t.tabRegistered = false
 	t.added = false
 	t.ready = false
+	t.proxyTitled = false
+	t.cancelRetry()
 }
 
 func (t *taskbarControls) barTarget() uintptr {
@@ -321,7 +384,7 @@ func (t *taskbarControls) barTarget() uintptr {
 	return t.hwnd
 }
 
-func (t *taskbarControls) apply(tr *netease.Track, playing, liked bool) bool {
+func (t *taskbarControls) apply(playing, liked bool) bool {
 	target := t.barTarget()
 	if t.list == 0 || target == 0 {
 		return false
@@ -350,21 +413,16 @@ func (t *taskbarControls) apply(tr *netease.Track, playing, liked bool) bool {
 	// The first time adds the buttons; after that their icons change in
 	// place. Explorer makes the button again when it starts, which adds
 	// them again from TaskbarButtonCreated.
-	var hr uintptr
-	if t.added {
-		hr = comCall(t.list, taskbarUpdateButtons, target, 4, uintptr(unsafe.Pointer(&buttons[0])))
-	} else {
-		hr = comCall(t.list, taskbarAddButtons, target, 4, uintptr(unsafe.Pointer(&buttons[0])))
-		if !taskbarFailed(hr) {
-			t.added = true
-		}
+	if !taskbarSubmitButtons(t.list, target, t.added, buttons) {
+		return false
 	}
-	return !taskbarFailed(hr)
+	t.added = true
+	return true
 }
 
 func (t *taskbarControls) clear() {
 	if target := t.barTarget(); t.list != 0 && target != 0 && t.added {
-		comCall(t.list, taskbarAddButtons, target, 0, 0)
+		taskbarCOM(t.list, taskbarAddButtons, target, 0, 0)
 		t.added = false
 	}
 	t.state = taskbarState{}
@@ -409,6 +467,7 @@ func (t *taskbarControls) makeIcons() *taskbarIcons {
 }
 
 func (t *taskbarControls) close() {
+	t.cancelRetry()
 	if t.hwnd != 0 && t.subclass {
 		procRemoveWindowSubclass.Call(t.hwnd, taskbarSubclassCallback, 1)
 		t.subclass = false
@@ -417,7 +476,7 @@ func (t *taskbarControls) close() {
 	t.unregisterTab()
 	t.thumb.close()
 	if t.list != 0 {
-		comCall(t.list, taskbarListRelease)
+		taskbarCOM(t.list, taskbarListRelease)
 		t.list = 0
 	}
 	if t.icons.made {
@@ -429,37 +488,38 @@ func (t *taskbarControls) close() {
 		t.icons = taskbarIcons{}
 	}
 	taskbarApp = nil
+	t.app, t.hwnd = nil, 0
 }
 
 // taskbarWindowProc answers the taskbar button's clicks before MyGo's own
 // window procedure sees them, and keeps the proxy tab synchronized with main
 // window visibility and Explorer restarts.
 func taskbarWindowProc(hwnd, msg, wParam, lParam, id, ref uintptr) uintptr {
-	if a := taskbarApp; a != nil {
-		if msg == uintptr(wmCommand) && uint32(wParam)>>16 == thbnClicked {
-			a.taskbar.handleThumbCommand(uint32(wParam) & 0xFFFF)
-			return 0
-		}
-		if msg == wmShowWindow && lParam == 0 {
-			if wParam == 0 {
-				a.taskbar.showing = false
-				a.taskbar.unregisterTab()
-			} else {
-				a.taskbar.showing = true
-				a.taskbar.refresh()
-			}
-		}
-		if taskbarButtonCreatedMsg != 0 && uint32(msg) == taskbarButtonCreatedMsg {
-			// Cleanly unregister any prior tab binding (e.g. registered during
-			// WM_SHOWWINDOW before TaskbarButtonCreated arrived) so RegisterTab
-			// never fails with E_FAIL on an already-registered HWND.
-			a.taskbar.unregisterTab()
-			a.taskbar.tryAt = time.Time{}
-			a.taskbar.refresh()
-		}
+	if a := taskbarApp; a != nil && a.taskbar.handleMessage(msg, wParam, lParam) {
+		return 0
 	}
 	r, _, _ := procDefSubclassProc.Call(hwnd, msg, wParam, lParam)
 	return r
+}
+
+func (t *taskbarControls) handleMessage(msg, wParam, lParam uintptr) bool {
+	switch {
+	case msg == wmCommand && uint32(wParam)>>16 == thbnClicked:
+		t.handleThumbCommand(uint32(wParam) & 0xFFFF)
+		return true
+	case msg == wmShowWindow && lParam == 0:
+		t.hidden, t.showing = wParam == 0, wParam != 0
+		if t.hidden {
+			t.unregisterTab()
+		} else {
+			t.refresh()
+		}
+	case taskbarButtonCreatedMsg != 0 && uint32(msg) == taskbarButtonCreatedMsg:
+		// Explorer may already have a tab registered by WM_SHOWWINDOW.
+		t.unregisterTab()
+		t.refresh()
+	}
+	return false
 }
 
 func registerTaskbarMessage(name string) uint32 {

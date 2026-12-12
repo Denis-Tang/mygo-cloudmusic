@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/webp"
 
+	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 )
 
@@ -166,7 +167,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 func loadArt(url string) (*ui.Bitmap, image.Image, error) {
 	var b []byte
 	var err error
-	if path, ok := coverPath(url); ok {
+	if path, ok := local.CoverPath(url); ok {
 		b, err = os.ReadFile(path)
 	} else {
 		b, err = netease.Fetch(url)

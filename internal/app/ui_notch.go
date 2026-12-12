@@ -539,7 +539,6 @@ func (a *app) syncWindows() {
 			a.notch.greet()
 		}
 	}
-	a.taskbar.sync(tr, sig.playing, liked)
 }
 
 type playerSig struct {

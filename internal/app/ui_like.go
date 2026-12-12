@@ -32,6 +32,7 @@ func (a *app) loadLiked(uid int64) {
 			for _, id := range ids {
 				a.liked[id] = true
 			}
+			a.syncTaskbar()
 		})
 	}()
 }
@@ -53,10 +54,14 @@ func (a *app) toggleLike(tr *netease.Track) {
 		a.liked = map[int64]bool{}
 	}
 	id, like := tr.ID, !a.liked[tr.ID]
+	profile := a.profile
 	a.setLiked(id, like)
 	go func() {
 		err := likeSong(id, like)
 		a.post(func() {
+			if a.profile != profile {
+				return
+			}
 			if err != nil {
 				a.setLiked(id, !like)
 				a.toast = writeFailed(err, "操作失败，请稍后再试")
@@ -77,11 +82,12 @@ func (a *app) toggleLike(tr *netease.Track) {
 
 func (a *app) toggleProgramLike(id int64) {
 	like := !a.likedPrograms[id]
+	profile := a.profile
 	a.setProgramLiked(id, like)
 	go func() {
 		err := likeProgram(id, like)
 		a.post(func() {
-			if err != nil {
+			if err != nil && a.profile == profile {
 				a.setProgramLiked(id, !like)
 				a.toast = writeFailed(err, "操作失败，请稍后再试")
 			}
@@ -123,6 +129,7 @@ func (a *app) setLiked(id int64, like bool) {
 	} else {
 		delete(a.liked, id)
 	}
+	a.syncTaskbar()
 }
 
 // setProgramLiked says the listener likes an episode, or doesn't, over
@@ -133,6 +140,7 @@ func (a *app) setProgramLiked(id int64, like bool) {
 	}
 	a.likedPrograms[id] = like
 	delete(a.askedPrograms, id)
+	a.syncTaskbar()
 }
 
 // askProgramLikes asks NetEase whether the listener likes the episodes

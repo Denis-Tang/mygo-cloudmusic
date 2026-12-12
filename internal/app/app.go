@@ -320,6 +320,25 @@ func (a *app) redraw() {
 	}
 }
 
+func (a *app) bindPlayer() {
+	a.pl.Changed = a.syncExternal
+}
+
+func (a *app) syncExternal() {
+	a.syncTaskbar()
+	a.keepSession()
+	a.syncCaptions()
+	a.redraw()
+}
+
+func (a *app) syncTaskbar() {
+	if a.pl == nil {
+		return
+	}
+	tr := a.pl.Current()
+	a.taskbar.sync(tr, a.pl.Playing(), tr != nil && a.isLiked(tr))
+}
+
 // shotHook, when set, drives the app to check its design.
 var shotHook func(a *app)
 
@@ -399,10 +418,7 @@ func Run() error {
 			}
 			return player.Local{File: t.Path, Cover: t.Cover, LRC: t.LRC}, true
 		}
-		a.pl.Changed = func() {
-			a.keepSession()
-			a.syncCaptions()
-		}
+		a.bindPlayer()
 		a.volume = a.settings.Volume
 		a.pl.SetVolume(a.volume)
 		a.win = mygo.NewWindow(mygo.WindowOptions{
@@ -459,7 +475,7 @@ func Run() error {
 		a.syncDock()
 		a.win.OnShow(func() {
 			a.syncDock()
-			a.taskbar.refresh()
+			a.syncTaskbar()
 			// Shown again, the window can show Explorer's backdrop before
 			// the first frame of its content: nearly clear until it draws.
 			a.win.SetOpacity(0.01)
