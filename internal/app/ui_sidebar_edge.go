@@ -62,9 +62,10 @@ func (a *app) sidebarSurfaceBitmap(dark bool) *ui.Bitmap {
 
 // attachSidebarSurface paints the sidebar's translucent tonal surface with a
 // gently feathered right edge so the transition into the main pane stays soft
-// yet unmistakably structured.
-func (a *app) attachSidebarSurface(slot ui.Element, c *ui.Context) {
-	if c.Vibrancy() {
+// yet unmistakably structured. When overBackdrop is true, it always paints over
+// the global cover backdrop even on windows with native Vibrancy enabled.
+func (a *app) attachSidebarSurface(slot ui.Element, c *ui.Context, overBackdrop bool) {
+	if c.Vibrancy() && !overBackdrop {
 		return
 	}
 	bmp := a.sidebarSurfaceBitmap(a.pal.dark)

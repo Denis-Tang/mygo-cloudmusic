@@ -24,6 +24,7 @@ type artwork struct {
 	bmp      *ui.Bitmap
 	backdrop *ui.Bitmap
 	stage    *ui.Bitmap  // the cover out of focus, for the wide playing page
+	arcImg   *image.RGBA // crisp 320x320 cover pixels for detail-preserving arc backdrop
 	wash     *coverWash  // compact 16x16 blurred color wash for Living ASCII
 	tint     ui.Color    // the cover's most vivid color
 	tone     npCoverTone // regional luminance and contrast of the cover
@@ -127,7 +128,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 	go func() {
 		bmp, img, err := loadArt(url)
 		<-c.sem
-		var blurred, stage *image.RGBA
+		var blurred, stage, arc *image.RGBA
 		var tint ui.Color
 		var tone npCoverTone
 		if err == nil {
@@ -136,6 +137,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 				tone = measureCoverTone(shrink(img, 32))
 				blurred = blurImage(img)
 				stage = stageBlur(img)
+				arc = arcBlur(img)
 			}
 		}
 		c.post(func() {
@@ -145,7 +147,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 				time.AfterFunc(artRetry, func() { c.post(func() {}) })
 				return
 			}
-			a := &artwork{bmp: bmp, tint: tint, tone: tone, used: c.now()}
+			a := &artwork{bmp: bmp, tint: tint, tone: tone, arcImg: arc, used: c.now()}
 			if blurred != nil {
 				a.backdrop = ui.NewBitmap(blurred)
 				a.wash = makeCoverWash(blurred)
@@ -441,6 +443,12 @@ func stageBlur(img image.Image) *image.RGBA {
 		out.Pix[4*i+3] = 255
 	}
 	return out
+}
+
+// arcBlur returns a crisp 320x320 high-detail copy of img so the arc backdrop
+// can apply gentle optical defocus while keeping cover subjects recognizable.
+func arcBlur(img image.Image) *image.RGBA {
+	return shrink(img, 320)
 }
 
 // blurImage returns img shrunk and blurred, more saturated, to fill a

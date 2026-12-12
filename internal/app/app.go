@@ -207,6 +207,8 @@ type app struct {
 	navScroll  ui.ScrollState
 	scrolled   route // the page trackList and pageScroll are of
 
+	arcCache *arcBackdropCache
+
 	mineCollapsed     bool
 	mineListCollapsed bool
 	savedCollapsed    bool

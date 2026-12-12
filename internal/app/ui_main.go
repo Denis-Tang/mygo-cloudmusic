@@ -148,9 +148,13 @@ func (a *app) viewBody(c *ui.Context) {
 	}
 	npOpen, npSettled := a.npState(c)
 	root.Children(func() {
+		arcActive := (!npOpen || !npSettled) && a.arcBackdropActive()
 		page := ui.Row(c.Key("page")).Fill().AlignItems(ui.Stretch)
-		if !c.Vibrancy() {
+		if !c.Vibrancy() || arcActive {
 			page.Background(p.bg)
+		}
+		if arcActive {
+			a.attachArcBackdrop(page, c)
 		}
 		sidebarTarget := float32(0)
 		if a.settings.Sidebar {
@@ -183,7 +187,7 @@ func (a *app) viewBody(c *ui.Context) {
 			}
 			if curW > 0 {
 				slot := ui.Box(c.Key("sidebar-slot")).Width(curW).Shrink(0).Clip()
-				a.attachSidebarSurface(slot, c)
+				a.attachSidebarSurface(slot, c, arcActive)
 				slot.Children(func() {
 					// Keep the sidebar's inner layout anchored at Left(0) and
 					// full targetW while the slot narrows and fades so rows
@@ -198,7 +202,7 @@ func (a *app) viewBody(c *ui.Context) {
 			// Keyed, so that a popover of the sidebar opening or closing
 			// keeps what the page and its bars hold, their edges' fades.
 			mainBox := ui.Box(c.Key("main")).Grow(1)
-			if c.Vibrancy() {
+			if c.Vibrancy() && !arcActive {
 				mainBox.Background(p.bg)
 			}
 			mainBox.Children(func() {
