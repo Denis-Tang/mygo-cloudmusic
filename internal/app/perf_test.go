@@ -76,6 +76,36 @@ func TestNowPlayingFrameBudget(t *testing.T) {
 	}
 }
 
+// Once the idle timeout passed, a pinned bar used to rebuild the lyrics every millisecond.
+func TestNowPlayingTimerBudget(t *testing.T) {
+	a, tt, builds := playingApp()
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	a.nowPlaying, a.npPane = true, paneCover
+	a.pl.Hold(12 * time.Second)
+	tt.Frame()
+	tt.Advance(npIdle + time.Second)
+	count := func(d time.Duration) int {
+		before := *builds
+		tt.Advance(d)
+		return *builds - before
+	}
+	if n := count(240 * time.Millisecond); n > 1 {
+		t.Errorf("the plain cover line rebuilt %d times within a line", n)
+	}
+
+	a.npPane = paneLyrics
+	tt.Frame()
+	tt.Advance(time.Second) // let the controls and the scroll come to rest
+	if n := count(120 * time.Millisecond); n < 2 || n > 5 {
+		t.Errorf("singing with the bar pinned: %d builds in 120 ms, want about 3", n)
+	}
+	a.pl.Hold(17 * time.Second) // the last word ends at 15s
+	tt.Frame()
+	if n := count(120 * time.Millisecond); n > 1 {
+		t.Errorf("the finished line rebuilt %d times", n)
+	}
+}
+
 // Another song's backdrop fades in over the last one's, which is then let
 // go, so that the backdrop stops asking for frames.
 func TestBackdropFadeEnds(t *testing.T) {
@@ -94,5 +124,112 @@ func TestBackdropFadeEnds(t *testing.T) {
 	tt.Frame()
 	if a.backdropCache.before != nil {
 		t.Error("the last song's backdrop still fades after the fade")
+	}
+}
+
+// FM should update both animated backgrounds on every repaint without a second composite.
+func TestFMBackgroundFrameBudget(t *testing.T) {
+	// Count real grid updates and canvas submissions without rasterizing the
+	// shaders in software for every frame.
+	oldASCII, oldAurora := drawLivingASCIILayer, renderAuroraCanvas
+	defer func() { drawLivingASCIILayer, renderAuroraCanvas = oldASCII, oldAurora }()
+	composites := 0
+	drawLivingASCIILayer = func(*ui.Painter, ui.Rect, float32, float32, *ui.Bitmap, *ui.Bitmap, *ui.Bitmap) {
+		composites++
+	}
+	renderAuroraCanvas = func(*ui.Painter, *ui.Canvas, float32, float32, float32, fmAuroraPalette) {}
+
+	var card fmASCIIState
+	var layer fmASCIILayer
+	var pane fmAuroraState
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			pane.drawPane(p, r, ui.Rect{}, true, true, false, false, 0.35)
+			card.draw(p, r, &layer, 2, true, false, false, 0.35)
+		})
+	}, 80, 42)
+	tt.Frame()
+	grids, draws, layers := card.gridComputes, pane.shaderDraws, composites
+	for range 6 {
+		tt.Advance(4 * time.Millisecond)
+		tt.Frame()
+	}
+	if card.gridComputes-grids != 6 || pane.shaderDraws-draws != 6 || composites-layers != 6 {
+		t.Errorf("original motion on six repaints: %d grids, %d canvases, %d composites",
+			card.gridComputes-grids, pane.shaderDraws-draws, composites-layers)
+	}
+}
+
+// Opening a paused FM page used to leave its shader uncached until the next input event.
+func TestQuietFMPageBudget(t *testing.T) {
+	oldASCII, oldAurora := drawLivingASCIILayer, renderAuroraCanvas
+	defer func() { drawLivingASCIILayer, renderAuroraCanvas = oldASCII, oldAurora }()
+	composites := 0
+	drawLivingASCIILayer = func(p *ui.Painter, _ ui.Rect, _ float32, _ float32, _, _, _ *ui.Bitmap) {
+		if p.Scale() == 1 { // The canvas draws in device pixels, the page at 125%.
+			composites++
+		}
+	}
+	renderAuroraCanvas = func(*ui.Painter, *ui.Canvas, float32, float32, float32, fmAuroraPalette) {}
+	a := newFMTestApp(nil, nil, false)
+	var tracked bool
+	tt := ui.NewTester(func(c *ui.Context) {
+		tracked = tracksShaderImages(c)
+		a.view(c)
+	}, 960, 640)
+	tt.SetScale(1.25)
+	composites = 0
+	tt.Advance(time.Second)
+	if a.crashed != "" || a.fmASCII.gridComputes == 0 {
+		t.Fatalf("missing FM page: %s", a.crashed)
+	}
+	want := 1
+	if tracked {
+		want = 0 // The renderer can reuse the frame directly.
+	}
+	if composites != want {
+		t.Errorf("quiet page drew %d offscreen composites, want %d", composites, want)
+	}
+}
+
+// Repainting a paused card used to run the full shader despite its grid being unchanged.
+func TestPausedFMCompositeBudget(t *testing.T) {
+	original := drawLivingASCIILayer
+	defer func() { drawLivingASCIILayer = original }()
+	draws := 0
+	drawLivingASCIILayer = func(*ui.Painter, ui.Rect, float32, float32, *ui.Bitmap, *ui.Bitmap, *ui.Bitmap) {
+		draws++
+	}
+	var s fmASCIIState
+	var layer fmASCIILayer
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			s.draw(p, r, &layer, 3, false, false, true, 0)
+		})
+	}, 83, 44)
+	tt.Advance(200 * time.Millisecond)
+	if layer.canvas == nil {
+		t.Fatal("the card needed another input event to finish caching")
+	}
+	draws = 0
+	for range 20 {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+	}
+	if draws != 0 {
+		t.Fatalf("paused card repainted %d times", draws)
+	}
+	s.setTarget(tt.Now(), "red", livingASCIIPaletteFromTint(ui.RGB(225, 65, 45)), nil, true)
+	tt.Frame()
+	tt.Frame()
+	if draws != 1 {
+		t.Fatalf("new cover painted %d times, want 1", draws)
+	}
+	// One more pixel, but the same number of cells.
+	grids := s.gridComputes
+	tt.SetSize(84, 44)
+	tt.Advance(200 * time.Millisecond)
+	if draws == 1 || layer.canvas == nil || s.gridComputes != grids {
+		t.Fatal("resizing within a cell should update the composite alone")
 	}
 }

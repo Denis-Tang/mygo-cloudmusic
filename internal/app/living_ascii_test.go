@@ -98,7 +98,8 @@ func TestLivingASCIIPaletteAndContrast(t *testing.T) {
 	// text contrast over the card's left text scrim (alpha 0.35).
 	whiteWash := makeCoverWash(solidRGBA(48, 48, color.RGBA{255, 255, 255, 255}))
 	brightPal := livingASCIIPaletteFromTint(ui.RGB(255, 250, 140))
-	g := computeFMASCIIGrid(48, 20, 1.25, fmASCIIConfig(), 1.0, brightPal, whiteWash, whiteWash, 1.0)
+	state := fmASCIIState{simTime: 1.25, energy: 1, curPal: brightPal, fromWash: whiteWash, targetWash: whiteWash, washMix: 1}
+	g := state.computeGrid(48, 20, fmASCIIConfig())
 	for y := range g.rows {
 		for x := range g.cols {
 			off := g.ink.PixOffset(x, y)
@@ -271,6 +272,7 @@ func TestFMASCIIShaderRenderAndColorFollowsTrack(t *testing.T) {
 	// clipping, pixel alignment, motion, and color transitions quickly on CPU.
 	for _, scale := range []float32{1.0, 1.25, 1.5} {
 		var st fmASCIIState
+		var layer fmASCIILayer
 		playing := true
 		reduce := false
 		t0 := time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)
@@ -279,7 +281,7 @@ func TestFMASCIIShaderRenderAndColorFollowsTrack(t *testing.T) {
 		view := func(c *ui.Context) {
 			ui.Box(c).Fill().Background(ui.RGB(20, 20, 24)).Children(func() {
 				ui.Box(c.Key("card")).Absolute().Left(8).Top(8).Width(80).Height(42).Draw(func(p *ui.Painter, r ui.Rect) {
-					st.draw(p, r, 12, playing, false, reduce, 0.35)
+					st.draw(p, r, &layer, 12, playing, false, reduce, 0.35)
 				})
 			})
 		}

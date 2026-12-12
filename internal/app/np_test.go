@@ -16,6 +16,81 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
+// Fixed polling skipped visible lyric tints and scheduled extra builds in gaps.
+func TestLyricWordWake(t *testing.T) {
+	start := 5 * time.Second
+	for _, ink := range []ui.Color{white, white.Alpha(0.63), white.Alpha(0)} {
+		word := lyrics.Word{Start: start, End: start + 4*time.Second}
+		pos := time.Second
+		for range 257 {
+			color, delay := lyricWordColor(ink, word, pos, true)
+			if color.A == ink.A {
+				if delay != 0 {
+					t.Fatalf("lit word still wakes after %v", delay)
+				}
+				break
+			}
+			if delay <= 0 || pos+delay <= start || pos+delay > word.End {
+				t.Fatalf("word at %v scheduled outside its fade: %v", pos, delay)
+			}
+			// Sample on either side of the boundary with room for float32 rounding.
+			pos += delay
+			before, _ := lyricWordColor(ink, word, pos-time.Microsecond, true)
+			after, _ := lyricWordColor(ink, word, pos+time.Microsecond, true)
+			if before != color || after.A != color.A+1 {
+				t.Fatalf("at %v, alpha jumped from %d via %d to %d", pos, color.A, before.A, after.A)
+			}
+			pos += time.Microsecond
+		}
+	}
+
+	// A zero-length timestamp still gets the original 50 ms minimum fade.
+	instant := lyrics.Word{Start: start, End: start}
+	mid, _ := lyricWordColor(white, instant, start+25*time.Millisecond, true)
+	end, delay := lyricWordColor(white, instant, start+50*time.Millisecond, true)
+	if mid != white.Alpha(0.69) || end != white || delay != 0 {
+		t.Errorf("short word at half and full duration: %v %v, wake %v", mid, end, delay)
+	}
+}
+
+// The cached poster must show both late cover loads, then cover the new
+// window when rotating from landscape to portrait at fractional DPI.
+func TestPosterRefreshesBothLayers(t *testing.T) {
+	var cache npHeroCache
+	red := ui.NewBitmap(solidRGBA(8, 8, color.RGBA{R: 255, A: 255}))
+	blue := ui.NewBitmap(solidRGBA(8, 8, color.RGBA{B: 255, A: 255}))
+	sharp, soft := red, red
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+			cache.draw(p, r, sharp, soft)
+		})
+	}, 95, 55)
+	tt.SetScale(1.25)
+	tt.Advance(200 * time.Millisecond)
+	if cache.canvas == nil {
+		t.Fatal("the settled cover was not cached")
+	}
+	soft = blue
+	tt.Frame()
+	if img := tt.Image(); img.RGBAAt(5, 30).R < 250 || img.RGBAAt(110, 30).B < 250 {
+		t.Fatal("the defocused extension did not replace the placeholder")
+	}
+	sharp = blue
+	tt.Frame()
+	if tt.Image().RGBAAt(5, 30).B < 250 {
+		t.Fatal("the sharp image did not replace the placeholder")
+	}
+	soft = red
+	tt.SetSize(55, 95)
+	tt.Advance(200 * time.Millisecond)
+	if cache.canvas == nil {
+		t.Fatal("the cover stayed uncached after resizing")
+	}
+	if img := tt.Image(); img.RGBAAt(30, 5).R < 250 || img.RGBAAt(30, 60).B < 250 || img.RGBAAt(30, 110).R < 250 {
+		t.Fatal("portrait poster did not fill the top, center and bottom")
+	}
+}
+
 // The full-page cover used to stay blank until its separate high-resolution request finished.
 func TestFullCoverShowsWhileHighResolutionLoads(t *testing.T) {
 	a := newTestApp()
@@ -35,7 +110,9 @@ func TestFullCoverShowsWhileHighResolutionLoads(t *testing.T) {
 		t.Fatal("ordinary cover did not fill the playing page while high resolution was pending")
 	}
 	green := ui.NewBitmap(&image.RGBA{Pix: []byte{0, 220, 0, 255}, Stride: 4, Rect: image.Rect(0, 0, 1, 1)})
-	a.art.art[netease.Sized("cover", 1536)] = &artwork{bmp: green}
+	// A real load records its completion time. A zero timestamp let a
+	// cache sweep evict this new cover on slow race-instrumented builds.
+	a.art.art[netease.Sized("cover", 1536)] = &artwork{bmp: green, used: a.art.now()}
 	tt.Frame()
 	r, g, _, _ = tt.Image().At(200, 200).RGBA()
 	if g <= r || g < 0x4000 {

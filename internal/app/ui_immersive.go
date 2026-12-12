@@ -55,8 +55,16 @@ func lyricLineFont() string {
 //     side of wide windows.
 const blendSource = `package main
 
+// A canvas draws in device pixels. Keep the original layout and sample
+// positions even when the scaled window bounds fall between pixels.
+var Poster vec3
+
 func Fragment(dst vec4, pos vec2) vec4 {
 	s := rectSize()
+	if Poster.z > 0.0 {
+		s = Poster.xy
+		pos = pos / Poster.z
+	}
 	c0 := image0Size()
 	c1 := image1Size()
 
@@ -500,13 +508,10 @@ func (a *app) nowLine(c *ui.Context, tr *netease.Track, pal npTextColors, size, 
 			ui.Text(c, line.Translation).Font(lyricLineFont()).FontSize(size * 0.64).FontWeight(400).TextColor(pal.lyricSub).MaxLines(1).TextAlign(align)
 		}
 	})
-	// Again as the next line begins, and a little on, that the redraw of
-	// a line that lights word by word keeps smooth.
+	// The cover shows the whole line in one color. Only the lyrics pane
+	// lights the words as they are sung.
 	if pl.Playing() && cur+1 < len(lines) {
 		c.After(lines[cur+1].At - pos + 20*time.Millisecond)
-	}
-	if pl.Playing() && len(line.Words) > 0 {
-		c.After(40 * time.Millisecond)
 	}
 }
 
@@ -577,7 +582,7 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 	wide := w >= 1000
 	panel := ui.Column(c.Key("drawer"))
 	if wide {
-		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Right(28).Grow(0).Width(min(420, max(360, w*0.3))).
+		panel.Absolute().Top(topBar(c)+6).Bottom(playerBarHeight+24).Right(28).Grow(0).Width(min(420, max(360, w*0.3))).
 			TransformOrigin(1, 0.5).
 			Transition(ui.ElementTransition{
 				Animation: &ui.Snappy,
@@ -586,7 +591,7 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 				Exit:      &ui.Motion{X: 18, Scale: 0.98},
 			})
 	} else {
-		panel.Absolute().Top(topBar(c) + 6).Bottom(playerBarHeight + 24).Left(28).Right(28).
+		panel.Absolute().Top(topBar(c)+6).Bottom(playerBarHeight+24).Left(28).Right(28).
 			TransformOrigin(0.5, 1).
 			Transition(ui.ElementTransition{
 				Animation: &ui.Snappy,
@@ -633,9 +638,9 @@ func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
 func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regionTone, scrimBase, accent ui.Color, w float32) {
 	pl := a.pl
 	awake := a.npAwake(c)
-	if awake {
+	if awake && !a.npBarPinned() {
 		// Asleep again after the wait, a build turns the tools to their
-		// hiding pose.
+		// hiding pose. A pinned bar would rearm this timer in the past.
 		c.After(npIdle - c.Now().Sub(a.npActiveAt) + 10*time.Millisecond)
 	}
 	edge := npEdgePad(w)
@@ -830,9 +835,9 @@ func (a *app) drawerList(c *ui.Context, title string, icon *ui.SVG, collapsed *b
 // whose tools show while it is awake: moving, clicking or scrolling wakes
 // it, and so does dragging the progress, or the volume's popover.
 func (a *app) npAwake(c *ui.Context) bool {
-	// Reading, or a drawer's open: the bar keeps still at the foot.
-	if a.npPane != paneCover || a.npDrawer.open || a.npScrub.active || a.coverScrub.active || a.volumeOpen {
-		return true
-	}
-	return c.Now().Sub(a.npActiveAt) < npIdle
+	return a.npBarPinned() || c.Now().Sub(a.npActiveAt) < npIdle
+}
+
+func (a *app) npBarPinned() bool {
+	return a.npPane != paneCover || a.npDrawer.open || a.npScrub.active || a.coverScrub.active || a.volumeOpen
 }

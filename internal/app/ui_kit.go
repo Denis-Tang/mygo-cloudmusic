@@ -31,6 +31,26 @@ const (
 // once it leaves, as every row of a list does.
 var hoverFade = ui.Animation{Duration: 120 * time.Millisecond}
 
+// The renderer in scripts/gpu compares input bitmap versions itself.
+// Stock MyGo needs a canvas to avoid repainting an unchanged image shader.
+func tracksShaderImages(c *ui.Context) bool {
+	renderer, ok := any(c).(interface{ TracksShaderImages() bool })
+	return ok && renderer.TracksShaderImages()
+}
+
+// cacheAtSize allows a device-resolution canvas only at a repeated size.
+// Ask for one more paint after resize: a quiet view may never rebuild,
+// and MyGo may repaint only a sibling that asked for its own timer.
+func cacheAtSize(p *ui.Painter, w, h, maxPixels int, stable bool) bool {
+	if w <= 0 || h <= 0 || w > 8192 || h > 8192 || w*h > maxPixels {
+		return false
+	}
+	if !stable {
+		p.After(80 * time.Millisecond)
+	}
+	return stable
+}
+
 type dialogPartKey struct {
 	key  any
 	part string
@@ -170,7 +190,7 @@ func selectField(c *ui.Context, selected *string, options []string) ui.Element {
 		ui.Icon(c, iconDown).Size(14, 14).TextColor(p.muted).Shrink(0).Rotate(rot)
 	})
 	sel.Popup(func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0).Padding(4).Radius(radiusRow + 2).
+		panel.Margin(4, 0, 0, 0).Padding(4).Radius(radiusRow+2).
 			Background(pop.fill).Border(0.5, pop.edge).
 			Shadow(0, 8, 24, -4, ui.RGBA(0, 0, 0, 0.22)).
 			TransformOrigin(0.5, 0).

@@ -1,0 +1,355 @@
+diff --git a/internal/gpu/d3d11/d3d11.go b/internal/gpu/d3d11/d3d11.go
+index c9af546..4d66758 100644
+--- a/internal/gpu/d3d11/d3d11.go
++++ b/internal/gpu/d3d11/d3d11.go
+@@ -360,6 +360,12 @@ type Renderer struct {
+ 	held      bool
+ 	part      gpu.Part
+ 	redrew    redrawn
++
++	// Some implementations expose the newer DXGI interfaces but lack
++	// SetSourceSize, ClearView and dirty-rectangle presentation. For
++	// them, track damage independently for the two exact-size buffers.
++	flipDamage *gpu.Ages
++	flipIndex  uintptr
+ }
+ 
+ // redrawn is how much of a frame was drawn.
+@@ -539,6 +545,10 @@ func (r *Renderer) resize(w, h int) error {
+ // buffers makes the swap chain n buffers of bw×bh pixels, which shows w×h
+ // of them.
+ func (r *Renderer) buffers(w, h, bw, bh, n int) error {
++	// ResizeBuffers also requires dropping the context's reference.
++	if r.rtv != 0 {
++		call(r.ctx, ctxOMSetRenderTargets, 0, 0, 0)
++	}
+ 	free(&r.rtv)
+ 	r.held = false
+ 	if r.swapChain == 0 {
+@@ -568,6 +578,10 @@ func (r *Renderer) buffers(w, h, bw, bh, n int) error {
+ 	if err := r.setSourceSize(w, h); err != nil {
+ 		return err
+ 	}
++	if r.flipDamage != nil {
++		r.flipDamage.Reset()
++		r.flipIndex = 0
++	}
+ 	r.bw, r.bh = bw, bh
+ 	var back uintptr
+ 	if hr := call(r.swapChain, scGetBuffer, 0, uintptr(unsafe.Pointer(&iidID3D11Texture2D)), uintptr(unsafe.Pointer(&back))); failed(hr) {
+@@ -588,6 +602,16 @@ func (r *Renderer) setSourceSize(w, h int) error {
+ 		return nil
+ 	}
+ 	if hr := call(r.swapChain2, scSetSourceSize, uintptr(w), uintptr(h)); failed(hr) {
++		// A compatibility layer may expose IDXGISwapChain2 without
++		// implementing SetSourceSize. The first buffers already match
++		// the window. Use exact-sized buffers on subsequent resizes,
++		// as on DXGI 1.2, and keep other errors visible.
++		const eNotImpl = 0x80004001
++		if uint32(hr) == eNotImpl && r.bw == 0 && r.bh == 0 {
++			free(&r.swapChain2)
++			r.flipDamage = new(gpu.Ages)
++			return nil
++		}
+ 		return fmt.Errorf("d3d11: cannot set the swap chain's source size: %#x", uint32(hr))
+ 	}
+ 	return nil
+@@ -896,6 +920,10 @@ func (r *Renderer) drawFrame(s *scene.Scene) (bool, error) {
+ 	r.redrew = redrewWhole
+ 	if r.ctx1 != 0 {
+ 		damage = r.pipelines.Damage(&r.b, r.batchKey, &r.diff, damage, known)
++		if r.flipDamage != nil {
++			r.flipDamage.Add(damage, !known)
++			damage, known = r.flipDamage.Take(r.flipIndex)
++		}
+ 		if known && r.part.Set(damage, s.Width, s.Height, func(d []image.Rectangle) []image.Rectangle { return r.diff.AddBackdrops(s, d) }) {
+ 			if len(r.part.Rects) == 0 {
+ 				// What changed is outside the frame: the swap chain shows
+@@ -1014,6 +1042,21 @@ func (r *Renderer) drawBuilt(s *scene.Scene, b *gpu.Builder, rtv uintptr, part *
+ 		return nil
+ 	}
+ 
++	// With incomplete DXGI support, replace the dirty pixels without
++	// blending so even a translucent clear color overwrites old content.
++	drawClear := part != nil && r.flipDamage != nil
++	if drawClear {
++		frame := [4]float32{0, 0, float32(s.Width), float32(s.Height)}
++		// The fill shader premultiplies the instance's straight RGBA.
++		c := s.Clear
++		color := [4]float32{float32(c.R) / 255, float32(c.G) / 255, float32(c.B) / 255, float32(c.A) / 255}
++		b.Instances = append(b.Instances, gpu.Instance{
++			Rect: frame, Clip: frame, Color: color,
++			Params:     [4]float32{0, 0, 0, 1},
++			Transform0: [4]float32{1}, Transform1: [4]float32{0, 1},
++		})
++	}
++
+ 	// Upload the instances, growing the buffer as needed.
+ 	if n := len(b.Instances); n > 0 {
+ 		if n > r.instCap {
+@@ -1043,13 +1086,23 @@ func (r *Renderer) drawBuilt(s *scene.Scene, b *gpu.Builder, rtv uintptr, part *
+ 	areas := []gpu.Scissor{{Right: int32(s.Width), Bottom: int32(s.Height)}}
+ 	if part != nil {
+ 		areas = part.Rects
+-		call(r.ctx1, ctx1ClearView, rtv, uintptr(unsafe.Pointer(&clear[0])), uintptr(unsafe.Pointer(&areas[0])), uintptr(len(areas)))
++		if !drawClear {
++			call(r.ctx1, ctx1ClearView, rtv, uintptr(unsafe.Pointer(&clear[0])), uintptr(unsafe.Pointer(&areas[0])), uintptr(len(areas)))
++		}
+ 	} else {
+ 		call(ctx, ctxClearRenderTargetView, rtv, uintptr(unsafe.Pointer(&clear[0])))
+ 	}
+ 	call(ctx, ctxRSSetState, r.raster)
+ 	call(ctx, ctxIASetPrimitiveTopology, topologyTriangleStrip)
+ 	r.bindState(s, 0)
++	if drawClear {
++		call(ctx, ctxOMSetBlendState, 0, 0, 0xffffffff)
++		for i := range areas {
++			call(ctx, ctxRSSetScissorRects, 1, uintptr(unsafe.Pointer(&areas[i])))
++			call(ctx, ctxDrawInstanced, 4, 1, 0, uintptr(len(b.Instances)-1))
++		}
++		call(ctx, ctxOMSetBlendState, r.blend, 0, 0xffffffff)
++	}
+ 	bound, ps, blend, shaders := uintptr(0), r.ps, r.blend, false
+ 	for _, bt := range b.Batches {
+ 		if bt.Count == 0 || !meets(bt.Scissor, areas) {
+@@ -1470,7 +1523,7 @@ func (r *Renderer) refreshed() {
+ func (r *Renderer) present(sync uintptr) error {
+ 	r.lat.take()
+ 	var hr uintptr
+-	if r.redrew == redrewPart {
++	if r.redrew == redrewPart && r.flipDamage == nil {
+ 		params := presentParameters{DirtyRectsCount: uint32(len(r.part.Rects)), DirtyRects: unsafe.SliceData(r.part.Rects)}
+ 		hr = call(r.swapChain, scPresent1, sync, 0, uintptr(unsafe.Pointer(&params)))
+ 	} else {
+@@ -1479,6 +1532,9 @@ func (r *Renderer) present(sync uintptr) error {
+ 	if failed(hr) {
+ 		return fmt.Errorf("d3d11: present failed: %#x", uint32(hr))
+ 	}
++	if r.flipDamage != nil {
++		r.flipIndex ^= 1
++	}
+ 	r.held = r.ctx1 != 0
+ 	if r.frame%120 == 0 {
+ 		r.sweep()
+diff --git a/internal/gpu/d3d11/d3d11_test.go b/internal/gpu/d3d11/d3d11_test.go
+index 7818c96..3420cf2 100644
+--- a/internal/gpu/d3d11/d3d11_test.go
++++ b/internal/gpu/d3d11/d3d11_test.go
+@@ -343,3 +343,35 @@ func TestComposed(t *testing.T) {
+ 		r.Release()
+ 	}
+ }
++
++// Exercise the exact-size path even when the local DXGI can crop buffers.
++func TestExactSizeBuffers(t *testing.T) {
++	runtime.LockOSThread()
++	defer runtime.UnlockOSThread()
++	r, err := New(hiddenWindow(t, 200, 150))
++	if err != nil {
++		t.Skip("no Direct3D 11:", err)
++	}
++	defer r.Release()
++	for i, size := range [][2]int{{200, 150}, {223, 160}, {197, 145}, {197, 145}, {200, 150}} {
++		w, h := size[0], size[1]
++		clear := scene.Color{R: uint8(60 + i), G: 35, B: 41, A: 255}
++		if err := r.draw(&scene.Scene{Width: w, Height: h, Clear: clear}); err != nil {
++			t.Fatal(err)
++		}
++		if r.w != w || r.h != h || r.bw != w || r.bh != h || r.resizing {
++			t.Fatalf("wanted %dx%d, drawing %dx%d in %dx%d buffers", w, h, r.w, r.h, r.bw, r.bh)
++		}
++		pix, stride := r.readBack(t)
++		last := (h-1)*stride + (w-1)*4
++		if got := pix[last : last+4]; !slices.Equal(got, []byte{clear.B, clear.G, clear.R, clear.A}) {
++			t.Fatalf("bottom-right pixel of %dx%d is %v", w, h, got)
++		}
++		if err := r.present(0); err != nil {
++			t.Fatal(err)
++		}
++		if i == 0 {
++			free(&r.swapChain2)
++		}
++	}
++}
+diff --git a/internal/scene/damage.go b/internal/scene/damage.go
+index 3d34b33..1ec5710 100644
+--- a/internal/scene/damage.go
++++ b/internal/scene/damage.go
+@@ -47,6 +47,7 @@ type Differ struct {
+ 	encloses, encloses2 []bool
+ 	pushes              []int
+ 	versions            []uint64
++	effectVersions      [][4]uint64
+ 	mask, color         atlasMark
+ 	damage              []image.Rectangle
+ 	clips               []image.Rectangle
+@@ -240,7 +241,7 @@ func (d *Differ) same(i int, s *Scene, j int, maskRects, colorRects []image.Rect
+ 			return false
+ 		}
+ 	case OpEffect:
+-		if int(sa) >= len(d.effects) || int(sb) >= len(s.Effects) || !d.effects[sa].Same(&s.Effects[sb]) {
++		if int(sa) >= len(d.effects) || int(sb) >= len(s.Effects) || !d.effects[sa].same(&s.Effects[sb], &d.effectVersions[sa]) {
+ 			return false
+ 		}
+ 	}
+@@ -463,7 +464,15 @@ func (d *Differ) Remember(s *Scene) {
+ 	// The uniforms' words, which the scene reuses next frame (Words), kept
+ 	// apart.
+ 	d.words = d.words[:0]
++	d.effectVersions = d.effectVersions[:0]
+ 	for i := range d.effects {
++		var versions [4]uint64
++		for j, img := range d.effects[i].Images {
++			if img != nil {
++				versions[j] = img.Version()
++			}
++		}
++		d.effectVersions = append(d.effectVersions, versions)
+ 		d.words = append(d.words, d.effects[i].Uniforms...)
+ 		d.words = append(d.words, d.effects[i].WideUniforms...)
+ 	}
+diff --git a/internal/scene/effect.go b/internal/scene/effect.go
+index 2b072e7..2018754 100644
+--- a/internal/scene/effect.go
++++ b/internal/scene/effect.go
+@@ -133,12 +133,18 @@ func (op *EffectOp) Masked() bool { return op.Glyphs[1] > op.Glyphs[0] }
+ // parameters, the same uniforms and no images, whose pixels may change.
+ // Glyphs are compared by what they point at, which the caller does.
+ func (op *EffectOp) Same(o *EffectOp) bool {
++	return op.same(o, nil)
++}
++
++// The differ also remembers the version of every image at its last draw.
++func (op *EffectOp) same(o *EffectOp, versions *[4]uint64) bool {
+ 	if op.Effect != o.Effect || op.Blur != o.Blur || op.Params != o.Params || len(op.Uniforms) != len(o.Uniforms) ||
+ 		op.Masked() != o.Masked() || op.Glyphs[1]-op.Glyphs[0] != o.Glyphs[1]-o.Glyphs[0] || op.Origin != o.Origin {
+ 		return false
+ 	}
+ 	for i := range op.Images {
+-		if op.Images[i] != nil || o.Images[i] != nil {
++		img := o.Images[i]
++		if op.Images[i] != img || img != nil && (versions == nil || img.Version() != versions[i]) {
+ 			return false
+ 		}
+ 	}
+diff --git a/internal/scene/shader_images_test.go b/internal/scene/shader_images_test.go
+new file mode 100644
+index 0000000..742603b
+--- /dev/null
++++ b/internal/scene/shader_images_test.go
+@@ -0,0 +1,39 @@
++package scene
++
++import "testing"
++
++// An unchanged shader used to damage its whole area even on unrelated repaints.
++func TestShaderImageDamage(t *testing.T) {
++	img := NewImageRGBA(1, 1, []byte{255, 0, 0, 255})
++	s := &Scene{Width: 32, Height: 24,
++		Ops:     []Op{{Kind: OpEffect, Rect: Rect{W: 24, H: 20}}},
++		Effects: []EffectOp{{Effect: &Effect{}, Images: [4]*Image{nil, img}, Uniforms: []uint32{1}}},
++	}
++	var d Differ
++	d.Diff(s)
++	d.Remember(s)
++	check := func(step string, changed bool) {
++		t.Helper()
++		damage, known := d.Diff(s)
++		if !known || (len(damage) != 0) != changed {
++			t.Errorf("%s: damage %v known %t, want changed %t", step, damage, known, changed)
++		}
++		d.Remember(s)
++	}
++	check("still", false)
++	img.Pix[1] = 255
++	img.Changed()
++	check("updated", true)
++	check("still after update", false)
++	s.Effects[0].Images[1] = NewCanvas(1, 1)
++	check("replaced", true)
++	s.Effects[0].Images[1] = NewCanvas(1, 1)
++	check("same version, different image", true)
++	s.Effects[0].Images[1].Changed()
++	check("canvas redrawn", true)
++	s.Effects[0].Uniforms[0]++
++	check("uniform changed", true)
++	s.Effects[0].Images[1] = nil
++	check("removed", true)
++	check("still without image", false)
++}
+diff --git a/ui/paint.go b/ui/paint.go
+index b47046b..e1032db 100644
+--- a/ui/paint.go
++++ b/ui/paint.go
+@@ -506,6 +506,15 @@ func (p *Painter) background(e *node, box Rect, withBorder bool) {
+ 		op.Gradient = [4]float32{float32(math.Cos(a)), float32(math.Sin(a)), w, w + max(st.gap*p.scale, 0)}
+ 	}
+ 	op.Wide = p.wide(c, c2, bc)
++	// An opaque, borderless fill at the start of the window scene can
++	// be the render target's clear color. This also works for the page
++	// over the root, and preserves the painter's opaque glyph decisions.
++	if len(p.s.Ops) == 0 && p.s == &p.rt.scene && !p.transform.Set &&
++		!border && e.fill == fillColor && op.Wide == 0 && c.A == 255 && p.opacity == 1 &&
++		op.Radii == [4]float32{} && op.Rect == (scene.Rect{W: float32(p.s.Width), H: float32(p.s.Height)}) {
++		p.s.Clear = op.Color
++		return
++	}
+ 	p.add(op)
+ }
+ 
+@@ -1386,3 +1395,7 @@ func (p *Painter) Transform(t Transform, ox, oy float32, fn func()) {
+ 	fn()
+ 	p.transform = saved
+ }
++
++// TracksShaderImages reports whether damage includes changes to shader
++// inputs by identity and version, like regular image draws.
++func (*Context) TracksShaderImages() bool { return true }
+diff --git a/ui/window_clear_test.go b/ui/window_clear_test.go
+new file mode 100644
+index 0000000..ad020e8
+--- /dev/null
++++ b/ui/window_clear_test.go
+@@ -0,0 +1,42 @@
++package ui
++
++import (
++	"testing"
++
++	"github.com/egoist/mygo/internal/scene"
++)
++
++// The initial fill may become a clear only if it covers the window and hides what came before.
++func TestOpaqueWindowClear(t *testing.T) {
++	base, top := RGB(40, 50, 60), RGB(220, 70, 50)
++	for _, kind := range []string{"whole", "transparent", "smaller", "rounded", "border", "overlay"} {
++		t.Run(kind, func(t *testing.T) {
++			tt := NewTester(func(c *Context) {
++				c.Root().Background(base)
++				if kind == "overlay" {
++					Box(c).Size(4, 4).Background(top)
++				}
++				box := Box(c).Fill().Background(top)
++				switch kind {
++				case "transparent":
++					box.Opacity(.7)
++				case "smaller":
++					box.Width(14)
++				case "rounded":
++					box.Radius(4)
++				case "border":
++					box.Border(1, base)
++				}
++			}, 48, 36)
++			tt.Frame()
++			s := tt.h.last
++			if kind == "whole" {
++				if s.Clear != top.scene() || len(s.Ops) != 0 {
++					t.Fatalf("clear %v with %d extra ops", s.Clear, len(s.Ops))
++				}
++			} else if s.Clear != base.scene() || len(s.Ops) == 0 || s.Ops[0].Kind != scene.OpFill {
++				t.Fatalf("unexpected clear %v with %d ops", s.Clear, len(s.Ops))
++			}
++		})
++	}
++}

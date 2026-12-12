@@ -182,6 +182,10 @@ func (a *app) npHero(c *ui.Context, tr *netease.Track, art *artwork, open, settl
 		hero.Absolute().Left(x).Top(y).Width(npCoverSize).Height(npCoverSize)
 		hero.Transition(ui.ElementTransition{Animation: &npHeroSpring, Position: true, Size: true})
 	}
+	var cache *npHeroCache
+	if open && settled && !tracksShaderImages(c) {
+		cache = ui.Local(hero, "poster", func() npHeroCache { return npHeroCache{} })
+	}
 	hero.Draw(func(p *ui.Painter, r ui.Rect) {
 		if sharp == nil {
 			return
@@ -190,8 +194,44 @@ func (a *app) npHero(c *ui.Context, tr *netease.Track, art *artwork, open, settl
 		if art != nil && art.stage != nil {
 			soft = art.stage
 		}
-		blendShader().Draw(p, r, shader.Options{Images: [4]*ui.Bitmap{sharp, soft}})
+		cache.draw(p, r, sharp, soft)
 	})
+}
+
+// MyGo treats a shader with image inputs as changed on every frame. Once
+// the cover settles, keep the composite at device resolution so a lyric or
+// progress change no longer invalidates the whole window. The two source
+// bitmaps are immutable and can arrive separately.
+type npHeroCache struct {
+	width, height, scale float32
+	sharp, soft          *ui.Bitmap
+	canvas               *ui.Canvas
+}
+
+func (c *npHeroCache) draw(p *ui.Painter, r ui.Rect, sharp, soft *ui.Bitmap) {
+	opts := shader.Options{Images: [4]*ui.Bitmap{sharp, soft}}
+	w, h := int(math.Round(float64(r.W*p.Scale()))), int(math.Round(float64(r.H*p.Scale())))
+	// Draw directly during the transition and while resizing. Only allocate
+	// at a repeated size, with a maximum of one 4K RGBA surface.
+	if c == nil || !cacheAtSize(p, w, h, 3840*2160, c.width == r.W && c.height == r.H && c.scale == p.Scale()) {
+		if c != nil {
+			*c = npHeroCache{width: r.W, height: r.H, scale: p.Scale()}
+		}
+		blendShader().Draw(p, r, opts)
+		return
+	}
+	if c.canvas == nil {
+		c.canvas = ui.NewCanvas(w, h)
+	}
+	if sharp != c.sharp || soft != c.soft {
+		c.canvas.Draw(p, func(cp *ui.Painter) {
+			sh := blendShader()
+			opts.Values = sh.NewValues().Vec3(sh.Uniform("Poster"), r.W, r.H, p.Scale())
+			sh.Draw(cp, ui.Rect{W: float32(w), H: float32(h)}, opts)
+		})
+		c.sharp, c.soft = sharp, soft
+	}
+	p.Image(c.canvas.Bitmap(), r, ui.FillBox)
 }
 
 // npSharpSize is how large the playing page's cover is asked for: the
@@ -462,9 +502,10 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 	}
 	pos := pl.Position()
 	cur := lyrics.Index(lines, pos)
-	// Redraw as the next line begins.
+	// Start the scroll at the timestamp of the next line. A delayed
+	// wakeup shifts the entire spring now that a pinned bar can sleep.
 	if pl.Playing() && cur+1 < len(lines) {
-		c.After(lines[cur+1].At - pos + 20*time.Millisecond)
+		c.After(max(time.Millisecond, lines[cur+1].At-pos))
 	}
 	if a.lyricTrack != tr.ID {
 		a.lyricTrack, a.lyricAt = tr.ID, -2
@@ -481,7 +522,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 		scroll.Invisible()
 	}
 	defer a.quietCard(c, dim, h*0.18)
-	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: lyricSize, weight: 700, lineHeight: 1.28, quiet: quiet, ink: pal.ink}, nil)
+	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: lyricSize, weight: 700, lineHeight: 1.28, quiet: quiet, ink: pal.ink, syncWords: pl.Ready()}, nil)
 }
 
 // linesStyle is how timedLines sets its lines: the size, weight and
@@ -492,6 +533,30 @@ type linesStyle struct {
 	lineHeight float32
 	quiet      bool
 	ink        ui.Color
+	syncWords  bool
+}
+
+// lyricWordColor returns the original word tint and the delay until its next
+// representable alpha. No wake is needed after the last visible change.
+func lyricWordColor(ink ui.Color, word lyrics.Word, pos time.Duration, syncWords bool) (ui.Color, time.Duration) {
+	const dim = 0.38
+	const gain = 1 - dim
+	duration := max(50*time.Millisecond, word.End-word.Start)
+	lit := clamp01(float32((pos - word.Start).Seconds() / duration.Seconds()))
+	color := ink.Alpha(dim + gain*lit)
+	if color.A == ink.A {
+		return color, 0
+	}
+	if !syncWords {
+		// Keep the caption view's original cadence, also used while
+		// Now Playing waits for the audio clock to start.
+		return color, max(40*time.Millisecond, word.Start-pos)
+	}
+	// Alpha rounds to the nearest byte. The next boundary occurs half
+	// a level above the currently displayed value.
+	phase := ((float64(color.A)+0.5)/float64(ink.A) - dim) / gain
+	at := word.Start + time.Duration(math.Ceil(phase*float64(duration)))
+	return color, max(time.Millisecond, at-pos)
 }
 
 // timedLines fills scroll with lines that follow the track playing at
@@ -538,16 +603,18 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 					text.AnimatePose(ui.Pose{Fade: 1 - alpha}, ui.Animation{Duration: 380 * time.Millisecond})
 					text.Children(func() {
 						if on && len(l.Words) > 0 {
-							// The line sung lights up word by word as it is sung.
+							var next time.Duration
 							ui.RichText(c.Key("words")).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).Children(func() {
 								for wi, wd := range l.Words {
-									lit := clamp01(float32((pos - wd.Start).Seconds() / max(0.05, (wd.End-wd.Start).Seconds())))
-									ui.Text(c.Key(wi), wd.Text).TextColor(ink.Alpha(0.38 + 0.62*lit))
+									color, d := lyricWordColor(ink, wd, pos, st.syncWords)
+									ui.Text(c.Key(wi), wd.Text).TextColor(color)
+									if d > 0 && (next == 0 || d < next) {
+										next = d
+									}
 								}
 							})
-							if pl.Playing() {
-								// Words brighten smoothly enough at 25 frames a second.
-								c.After(40 * time.Millisecond)
+							if next > 0 && pl.Playing() {
+								c.After(next)
 							}
 						} else {
 							ui.Text(c, l.Text).FontSize(st.size).FontWeight(st.weight).LineHeight(st.lineHeight).LetterSpacing(-0.4).TextColor(ink)

@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 
-	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/diag"
+	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/trackfilter"
 )
 
@@ -690,6 +690,9 @@ func (a *app) pageTop(c *ui.Context) {
 	}
 }
 
+// FM can skip pixels hidden under the card once this fade has finished.
+const pageEnterDuration = 180 * time.Millisecond
+
 func (a *app) content(c *ui.Context) {
 	// A new page starts at its top. Not as it is opened: a control in a
 	// list, as a page's tabs in its header, opens it as the list builds.
@@ -704,7 +707,7 @@ func (a *app) content(c *ui.Context) {
 		enter = &ui.Motion{}
 	}
 	ui.Column(c.Key(keyOf(a.route))).Fill().Grow(1).MinHeight(0).Transition(ui.ElementTransition{
-		Duration: 180 * time.Millisecond,
+		Duration: pageEnterDuration,
 		Colors:   true,
 		Enter:    enter,
 	}).Children(func() {

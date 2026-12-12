@@ -383,26 +383,37 @@ func asciiHash(x, y float32) float32 {
 	return v - float32(math.Floor(float64(v)))
 }
 
-func asciiNoise(x, y float32) float32 {
+// Neighbouring glyphs usually interpolate the same four noise samples.
+// Remember just the last lattice square at each of the three frequencies.
+type asciiNoiseCell struct {
+	ix, iy     float32
+	a, b, c, d float32
+	valid      bool
+}
+
+func (n *asciiNoiseCell) sample(x, y float32) float32 {
 	ix := float32(math.Floor(float64(x)))
 	iy := float32(math.Floor(float64(y)))
+	if !n.valid || ix != n.ix || iy != n.iy {
+		n.ix, n.iy, n.valid = ix, iy, true
+		n.a, n.b = asciiHash(ix, iy), asciiHash(ix+1, iy)
+		n.c, n.d = asciiHash(ix, iy+1), asciiHash(ix+1, iy+1)
+	}
 	fx, fy := x-ix, y-iy
 	ux := fx * fx * (3 - 2*fx)
 	uy := fy * fy * (3 - 2*fy)
-	a := asciiHash(ix, iy)
-	b := asciiHash(ix+1, iy)
-	c := asciiHash(ix, iy+1)
-	d := asciiHash(ix+1, iy+1)
-	ab := a + (b-a)*ux
-	cd := c + (d-c)*ux
+	ab := n.a + (n.b-n.a)*ux
+	cd := n.c + (n.d-n.c)*ux
 	return ab + (cd-ab)*uy
 }
 
-func asciiFBM(x, y float32) float32 {
+type asciiFBM [3]asciiNoiseCell
+
+func (f *asciiFBM) sample(x, y float32) float32 {
 	var s float32
 	a := float32(0.5)
-	for range 3 {
-		s += a * asciiNoise(x, y)
+	for i := range f {
+		s += a * f[i].sample(x, y)
 		x = x*2.02 + 13.1
 		y = y*2.02 + 7.7
 		a *= 0.5
@@ -425,6 +436,28 @@ func quantizeByte(v float32) uint8 {
 	return uint8(v*255 + 0.5)
 }
 
+type asciiCell struct{ seed, vignette float32 }
+
+// The phase offset and vignette depend only on the grid dimensions.
+func asciiCells(cols, rows int) []asciiCell {
+	const tau = float32(2 * math.Pi)
+	cells := make([]asciiCell, cols*rows)
+	for gy := range rows {
+		uvY := (float32(gy) + 0.5) / float32(rows)
+		vgY := (uvY - 0.5) * 0.88
+		for gx := range cols {
+			uvX := (float32(gx) + 0.5) / float32(cols)
+			vgX := (uvX - 0.5) * 1.12
+			vg := clamp01f((vgX*vgX + vgY*vgY) * 2.3)
+			cells[gy*cols+gx] = asciiCell{
+				seed:     asciiHash(float32(gx)*0.73, float32(gy)*0.73) * tau,
+				vignette: 1 - 0.22*float32(math.Pow(float64(vg), 1.6)),
+			}
+		}
+	}
+	return cells
+}
+
 // livingASCIIGrid holds the three small per-cell images uploaded to the GPU.
 // Every pixel keeps alpha=255 to stay immune to premultiplied-alpha handling.
 type livingASCIIGrid struct {
@@ -434,32 +467,32 @@ type livingASCIIGrid struct {
 	idx        *image.RGBA
 }
 
-// computeFMASCIIGrid deterministically computes the Personal FM horizontal
-// radio-wave flow field, glyph indices, and per-cell ink/glow colors.
-func computeFMASCIIGrid(cols, rows int, simTime float32, cfg livingASCIIConfig, energy float32, pal livingASCIIPalette, washA, washB *coverWash, washMix float32) livingASCIIGrid {
-	if cols < 1 {
-		cols = 1
+// computeGrid writes only to the spare buffer. The current pixels
+// belong to Bitmap.Update until the replacement is ready.
+func (s *fmASCIIState) computeGrid(cols, rows int, cfg livingASCIIConfig) livingASCIIGrid {
+	cols, rows = max(cols, 1), max(rows, 1)
+	if s.grid.cols != cols || s.grid.rows != rows {
+		s.cells = asciiCells(cols, rows)
 	}
-	if rows < 1 {
-		rows = 1
+	g := s.spare
+	pal, washA, washB, washMix := s.curPal, s.fromWash, s.targetWash, s.washMix
+	if g.cols != cols || g.rows != rows {
+		r := image.Rect(0, 0, cols, rows)
+		g = livingASCIIGrid{cols: cols, rows: rows, ink: image.NewRGBA(r), bg: image.NewRGBA(r), idx: image.NewRGBA(r)}
 	}
 	atlas := livingASCIIAtlas()
-	r := image.Rect(0, 0, cols, rows)
-	inkImg := image.NewRGBA(r)
-	bgImg := image.NewRGBA(r)
-	idxImg := image.NewRGBA(r)
+	inkImg, bgImg, idxImg := g.ink, g.bg, g.idx
 
 	aspect := float32(cols*livingASCIICellW) / float32(rows*livingASCIICellH)
-	t := simTime
+	t := s.simTime
 	strength := clamp01f(cfg.strength)
 	wind := cfg.windSpeed
 	if wind <= 0 {
 		wind = livingASCIIWindSpeed
 	}
-	e := clamp01f(energy)
+	e := clamp01f(s.energy)
 
 	const pi = float32(math.Pi)
-	const tau = float32(2 * math.Pi)
 	sinLean := float32(math.Sin(float64(t * 0.5)))
 	sunAz := 0.95 + 0.65*float32(math.Sin(float64(t*0.55)))
 	hx, hy, hz := float32(math.Cos(float64(sunAz))), float32(math.Sin(float64(sunAz))), float32(1.35)
@@ -473,23 +506,24 @@ func computeFMASCIIGrid(cols, rows int, simTime float32, cfg livingASCIIConfig, 
 		asciiMix = 0.22
 	}
 
+	var flow, light asciiFBM
 	for gy := range rows {
 		uvY := (float32(gy) + 0.5) / float32(rows)
 		isoY := uvY
-		vgY := (uvY - 0.5) * 0.88
+		line := s.cells[gy*cols : (gy+1)*cols]
 		for gx := range cols {
 			uvX := (float32(gx) + 0.5) / float32(cols)
 			isoX := uvX * aspect
 
 			// Horizontal radio-wave school motion scaled by unified windSpeed.
-			sub := asciiFBM(isoX*1.6-t*0.65, isoY*2.4)*2 - 1
+			sub := flow.sample(isoX*1.6-t*0.65, isoY*2.4)*2 - 1
 			wave := float32(math.Sin(float64(isoX*5.2 - t*1.9 + isoY*1.8 + 1.6*sub)))
 			gust := smoothstep32(0.28, 0.88, 0.5+0.5*float32(math.Sin(float64(isoX*3.8-t*2.1+sub*2.2))))
-			seed := asciiHash(float32(gx)*0.73, float32(gy)*0.73) * tau
+			seed := line[gx].seed
 			flutter := 0.14*float32(math.Sin(float64(t*2.2+seed))) + 0.07*float32(math.Sin(float64(t*3.5+seed*1.7)))
 			heading := (0.08*sinLean + (0.48*wave+0.32*sub)*(0.85+0.25*e) + flutter) * wind
 
-			sunPool := smoothstep32(0.28, 0.75, asciiFBM(isoX*1.4-t*0.32, isoY*1.8))
+			sunPool := smoothstep32(0.28, 0.75, light.sample(isoX*1.4-t*0.32, isoY*1.8))
 
 			col := mixRGB3(pal.deep, pal.mid, 0.35+0.55*sunPool)
 			// Blend blurred cover wash when available, keeping transitions smooth.
@@ -514,14 +548,20 @@ func computeFMASCIIGrid(cols, rows int, simTime float32, cfg livingASCIIConfig, 
 			col = mixRGB3(col, pal.bright, gust*sunPool*(0.40+0.18*e))
 
 			// Anisotropic glint as strokes turn across virtual sun.
-			tx, ty, tz := float32(math.Cos(float64(heading))), float32(math.Sin(float64(heading))), float32(0.52)
+			sin, cos := math.Sincos(float64(heading))
+			tx, ty, tz := float32(cos), float32(sin), float32(0.52)
 			tInv := 1 / float32(math.Sqrt(float64(tx*tx+ty*ty+tz*tz)))
 			th := (tx*hx + ty*hy + tz*hz) * tInv
 			sinSq := 1 - th*th
 			if sinSq < 0 {
 				sinSq = 0
 			}
-			glint := float32(math.Pow(math.Sqrt(float64(sinSq)), 28.0)) * (0.35 + 0.65*sunPool)
+			// The glint raises sin to 28, or its square to 14.
+			sq := float64(sinSq)
+			s4 := sq * sq
+			s8 := s4 * s4
+			s16 := s8 * s8
+			glint := float32(s4*s8*s16) * (0.35 + 0.65*sunPool)
 			gAmt := glint * (0.16 + 0.30*gust + 0.14*e)
 			col = rgb3{
 				clamp01f(col[0] + pal.accent[0]*gAmt),
@@ -536,7 +576,10 @@ func computeFMASCIIGrid(cols, rows int, simTime float32, cfg livingASCIIConfig, 
 			}
 
 			// Quantize heading into 8 angle bins and pick glyph index.
-			theta := float32(math.Mod(float64(heading), float64(pi)))
+			theta := heading
+			if theta >= pi || theta <= -pi {
+				theta = float32(math.Mod(float64(theta), float64(pi)))
+			}
 			if theta < 0 {
 				theta += pi
 			}
@@ -599,10 +642,7 @@ func computeFMASCIIGrid(cols, rows int, simTime float32, cfg livingASCIIConfig, 
 			finalInk := mixRGB3(baseField, ink, asciiMix)
 			finalBg := mixRGB3(baseField, glow, asciiMix)
 
-			// Gentle vignette.
-			vgX := (uvX - 0.5) * 1.12
-			vg := clamp01f((vgX*vgX + vgY*vgY) * 2.3)
-			vig := 1 - 0.22*float32(math.Pow(float64(vg), 1.6))
+			vig := line[gx].vignette
 			finalInk = rgb3{finalInk[0] * vig, finalInk[1] * vig, finalInk[2] * vig}
 			finalBg = rgb3{finalBg[0] * vig, finalBg[1] * vig, finalBg[2] * vig}
 
@@ -623,7 +663,8 @@ func computeFMASCIIGrid(cols, rows int, simTime float32, cfg livingASCIIConfig, 
 			idxImg.Pix[off+3] = 255
 		}
 	}
-	return livingASCIIGrid{cols: cols, rows: rows, ink: inkImg, bg: bgImg, idx: idxImg}
+	s.spare, s.grid = s.grid, g
+	return g
 }
 
 // fmASCIIState owns the Personal FM card's Living ASCII animation timeline,
@@ -649,13 +690,14 @@ type fmASCIIState struct {
 	lastTick time.Time
 
 	// Cached cell bitmaps reused verbatim when paused or still.
-	cols, rows int
-	inkBmp     *ui.Bitmap
-	bgBmp      *ui.Bitmap
-	idxBmp     *ui.Bitmap
-	dirty      bool
+	cells       []asciiCell
+	grid, spare livingASCIIGrid
+	inkBmp      *ui.Bitmap
+	bgBmp       *ui.Bitmap
+	idxBmp      *ui.Bitmap
+	dirty       bool
 
-	// Telemetry for deterministic frame-budget and repaint tests.
+	// gridComputes is also the generation of the three textures.
 	gridComputes int
 	frameAsks    int
 }
@@ -818,24 +860,74 @@ var drawLivingASCIILayer = func(p *ui.Painter, r ui.Rect, radius, cellScale floa
 	})
 }
 
+// A shader with image inputs damages the whole card on every repaint, even
+// when only the meter or the sidebar changed. Keep the last composite at
+// device resolution while it can be reused.
+type fmASCIILayer struct {
+	w, h   int
+	canvas *ui.Canvas
+	grid   int
+}
+
+func (l *fmASCIILayer) paint(p *ui.Painter, r ui.Rect, radius, cellScale float32, s *fmASCIIState, moving bool) {
+	if l == nil {
+		drawLivingASCIILayer(p, r, radius, cellScale, s.inkBmp, s.bgBmp, s.idxBmp)
+		return
+	}
+	// Snap both edges as Painter.Image does, including fractional scroll
+	// offsets at non-integer screen scales.
+	scale := p.Scale()
+	px := func(x float32) int { return int(math.Round(float64(x * scale))) }
+	w, h := px(r.X+r.W)-px(r.X), px(r.Y+r.H)-px(r.Y)
+	stable := w == l.w && h == l.h
+	if !stable {
+		*l = fmASCIILayer{w: w, h: h}
+	}
+	// Avoid a second pass when every repaint needs a new grid, and avoid
+	// allocating textures during resize or beyond 16 MiB of RGBA8.
+	if moving || !cacheAtSize(p, w, h, 4<<20, stable) {
+		l.canvas = nil
+		drawLivingASCIILayer(p, r, radius, cellScale, s.inkBmp, s.bgBmp, s.idxBmp)
+		return
+	}
+	if l.canvas == nil || l.grid != s.gridComputes {
+		if l.canvas == nil {
+			l.canvas = ui.NewCanvas(w, h)
+		}
+		l.canvas.Draw(p, func(cp *ui.Painter) {
+			drawLivingASCIILayer(cp, ui.Rect{W: float32(w), H: float32(h)}, 0, cellScale, s.inkBmp, s.bgBmp, s.idxBmp)
+		})
+		l.grid = s.gridComputes
+	}
+	// Apply corner coverage just once, when compositing onto the page.
+	p.Clip(r, radius, func() { p.Image(l.canvas.Bitmap(), r, ui.FillBox) })
+}
+
 // draw renders the Living ASCII FM backdrop inside r with rounded corners.
-func (s *fmASCIIState) draw(p *ui.Painter, r ui.Rect, radius float32, active, frozen, reduceMotion bool, energy float32) {
+func (s *fmASCIIState) draw(p *ui.Painter, r ui.Rect, layer *fmASCIILayer, radius float32, active, frozen, reduceMotion bool, energy float32) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
 	cfg := fmASCIIConfig()
-	needMore := s.step(p.Now(), active, frozen, reduceMotion, energy)
+	now := p.Now()
+	needMore := s.step(now, active, frozen, reduceMotion, energy)
 	cols, rows := gridSizeFor(r, p.Scale(), cfg.cellScale)
-	if s.dirty || s.inkBmp == nil || s.cols != cols || s.rows != rows {
-		g := computeFMASCIIGrid(cols, rows, s.simTime, cfg, s.energy, s.curPal, s.fromWash, s.targetWash, s.washMix)
-		s.cols, s.rows = cols, rows
-		s.inkBmp = ui.NewBitmap(g.ink)
-		s.bgBmp = ui.NewBitmap(g.bg)
-		s.idxBmp = ui.NewBitmap(g.idx)
+	if s.dirty || s.grid.cols != cols || s.grid.rows != rows {
+		g := s.computeGrid(cols, rows, cfg)
+		if s.inkBmp == nil {
+			s.inkBmp = ui.NewBitmap(g.ink)
+			s.bgBmp = ui.NewBitmap(g.bg)
+			s.idxBmp = ui.NewBitmap(g.idx)
+		} else {
+			// Keep the GPU textures while the grid dimensions stay the same.
+			s.inkBmp.Update(g.ink)
+			s.bgBmp.Update(g.bg)
+			s.idxBmp.Update(g.idx)
+		}
 		s.dirty = false
 		s.gridComputes++
 	}
-	drawLivingASCIILayer(p, r, radius, cfg.cellScale, s.inkBmp, s.bgBmp, s.idxBmp)
+	layer.paint(p, r, radius, cfg.cellScale, s, needMore)
 	if needMore {
 		s.frameAsks++
 		p.After(time.Second / livingASCIIFrameRate)

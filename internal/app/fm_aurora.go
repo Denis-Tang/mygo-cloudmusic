@@ -134,9 +134,8 @@ func Fragment(dst vec4, pos vec2) vec4 {
 `
 
 const (
-	fmAuroraFade      = 750 * time.Millisecond
-	fmAuroraFrameStep = time.Second / livingASCIIFrameRate // 30fps aligned with Living ASCII
-	fmAuroraSpeed     = 0.72
+	fmAuroraFade  = 750 * time.Millisecond
+	fmAuroraSpeed = 0.72
 
 	fmPaneCanvasW = 192
 	fmPaneCanvasH = 160
@@ -314,6 +313,10 @@ type fmAuroraState struct {
 	paneCanvas *ui.Canvas
 	paneDark   bool
 	paneDirty  bool
+	// The rim shares the last rendered canvas's phase and colors.
+	rimPhase  float32
+	rimEnergy float32
+	rimPal    fmAuroraPalette
 
 	// Inline equalizer bars for the FM live status pill.
 	bars barState
@@ -457,8 +460,9 @@ func rectOutlinePath(r ui.Rect) *ui.Path {
 
 // drawPaneIridescentRim strokes a delicate Oklab conic-gradient iridescent
 // perimeter gleam along the inner edge of the right FM content pane.
-func drawPaneIridescentRim(p *ui.Painter, r ui.Rect, simTime, energy float32, dark bool, pal fmAuroraPalette) {
-	const inset = float32(0.75)
+func drawPaneIridescentRim(p *ui.Painter, r ui.Rect, simTime, energy float32, dark, settled bool, pal fmAuroraPalette) {
+	const strokeWidth = float32(1.5)
+	const inset = strokeWidth / 2
 	ir := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: max(r.W-2*inset, 1), H: max(r.H-2*inset, 1)}
 	path := rectOutlinePath(ir)
 	hi := float32(0.42) + 0.22*clamp01f(energy)
@@ -468,7 +472,7 @@ func drawPaneIridescentRim(p *ui.Painter, r ui.Rect, simTime, energy float32, da
 		lo = 0.10
 	}
 	angle := float32(math.Mod(float64(simTime*20+28), 360))
-	p.StrokePathConicGradient(path, 1.5, ui.ConicGradient{
+	gradient := ui.ConicGradient{
 		Angle: angle,
 		Oklab: true,
 		Stops: []ui.GradientStop{
@@ -478,7 +482,50 @@ func drawPaneIridescentRim(p *ui.Painter, r ui.Rect, simTime, energy float32, da
 			{Color: rgb3Color(pal.rimB, hi*0.76), At: 0.76},
 			{Color: rgb3Color(pal.rimA, hi), At: 1.0},
 		},
-	})
+	}
+	stroke := func() { p.StrokePathConicGradient(path, strokeWidth, gradient) }
+	// Keep a single clip during the entry transform. Splitting the path
+	// then can change rounding at an antialiased corner on HiDPI screens.
+	if !settled {
+		stroke()
+		return
+	}
+	// The path mask spans the pane. Shade only the four narrow strips
+	// that can contain ink, keeping one gradient origin and the original
+	// joins. Round the width up to whole 2×2 pixel quads, plus a quad
+	// for antialiasing. A five-pixel strip changed a corner at 2× scale.
+	quad := 2 / p.Scale()
+	edge := float32(math.Ceil(float64(strokeWidth/quad)))*quad + quad
+	fmPaintAround(p, fmInset(r, -quad), fmInset(r, edge), stroke)
+}
+
+func fmInset(r ui.Rect, d float32) ui.Rect {
+	return ui.Rect{X: r.X + d, Y: r.Y + d, W: r.W - 2*d, H: r.H - 2*d}
+}
+
+// fmPaintAround splits the visible rectangle into four disjoint scissor
+// rectangles around a fully obscured area. Snap shared edges once.
+func fmPaintAround(p *ui.Painter, r, hole ui.Rect, paint func()) {
+	scale := p.Scale()
+	x0, y0 := r.X, r.Y
+	x1, y1 := r.X+r.W, r.Y+r.H
+	left, right := max(x0, hole.X), min(x1, hole.X+hole.W)
+	top, bottom := max(y0, hole.Y), min(y1, hole.Y+hole.H)
+	if right <= left || bottom <= top {
+		p.Clip(r, 0, paint)
+		return
+	}
+	snap := func(x float32) float32 { return float32(math.Round(float64(x*scale))) / scale }
+	top, bottom = snap(top), snap(bottom)
+	strip := func(x, y, w, h float32) {
+		if w > 0 && h > 0 {
+			p.Clip(ui.Rect{X: x, Y: y, W: w, H: h}, 0, paint)
+		}
+	}
+	strip(x0, y0, r.W, top-y0)
+	strip(x0, bottom, r.W, y1-bottom)
+	strip(x0, top, left-x0, bottom-top)
+	strip(right, top, x1-right, bottom-top)
 }
 
 // renderAuroraCanvas runs the GPU aurora fragment shader into cv.
@@ -505,7 +552,7 @@ var renderAuroraCanvas = func(p *ui.Painter, cv *ui.Canvas, simTime, energy, lig
 // drawPane renders the full-bleed Gemini Neural Expressive aurora backdrop
 // behind the FM page and schedules the next animation frame only while active
 // playback, inertia, or song palette fading needs one.
-func (s *fmAuroraState) drawPane(p *ui.Painter, r ui.Rect, dark, active, frozen, reduceMotion bool, energy float32) bool {
+func (s *fmAuroraState) drawPane(p *ui.Painter, r, card ui.Rect, dark, active, frozen, reduceMotion bool, energy float32) bool {
 	if r.W <= 0 || r.H <= 0 {
 		return false
 	}
@@ -519,21 +566,32 @@ func (s *fmAuroraState) drawPane(p *ui.Painter, r ui.Rect, dark, active, frozen,
 		s.paneDark = dark
 		s.paneDirty = true
 	}
-	phase := s.simTime + 1.15
 	if s.paneDirty {
 		lightMode := float32(0)
 		if !dark {
 			lightMode = 1
 		}
-		renderAuroraCanvas(p, s.paneCanvas, phase, s.energy, lightMode, s.curPal)
+		s.rimPhase, s.rimEnergy, s.rimPal = s.simTime+1.15, s.energy, s.curPal
+		renderAuroraCanvas(p, s.paneCanvas, s.rimPhase, s.rimEnergy, lightMode, s.rimPal)
 		s.paneDirty = false
 		s.shaderDraws++
 	}
-	p.Image(s.paneCanvas.Bitmap(), r, ui.FillBox)
-	drawPaneIridescentRim(p, r, phase, s.energy, dark, s.curPal)
+	// Leave the player's hairline visible. The card is solid except for
+	// its rounded corners and during page entry, when card is empty.
+	visible := r
+	if r.H > playerBarHeight {
+		visible.H -= playerBarHeight - 2
+	}
+	// The diagonal meets a round corner at r*(1-1/sqrt(2)) from
+	// both edges. Keep two more device pixels for snapping and antialiasing.
+	inset := float32(radiusPanel*(1-1/math.Sqrt2)) + 2/p.Scale()
+	fmPaintAround(p, visible, fmInset(card, inset), func() {
+		p.Image(s.paneCanvas.Bitmap(), r, ui.FillBox)
+	})
+	drawPaneIridescentRim(p, r, s.rimPhase, s.rimEnergy, dark, card.W > 0, s.rimPal)
 	if needMore {
 		s.frameAsks++
-		p.After(fmAuroraFrameStep)
+		p.After(time.Second / livingASCIIFrameRate)
 	}
 	return needMore
 }

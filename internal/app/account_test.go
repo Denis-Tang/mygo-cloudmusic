@@ -253,8 +253,8 @@ func TestUpdateGlowFrames(t *testing.T) {
 			if still {
 				tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			}
-			// Land 400ms into a wave, where the ring has left the avatar.
-			now := time.Now()
+			// Land 150 ms into the wave on the same clock as the painter.
+			now := tt.Now()
 			tt.Advance(glowPeriod - time.Duration(now.UnixNano()%int64(glowPeriod)) + 150*time.Millisecond)
 			tt.Frame()
 			at, ok := tt.Find("小明")
@@ -292,9 +292,11 @@ func TestUpdateGlowFrameBudget(t *testing.T) {
 	a.profile = &netease.Profile{UserID: 1, Nickname: "小明"}
 	a.update = &mygo.Update{Version: "9.9.9"}
 	tt := ui.NewTester(a.view, 1000, 700)
-	now := time.Now()
+	// A slow first frame used to put wall time past the test clock
+	// and leave this sample in the rest before the next wave.
+	now := tt.Now()
 	// 100ms into a wave.
-	tt.Advance(glowPeriod-time.Duration(now.UnixNano()%int64(glowPeriod)) + 100*time.Millisecond)
+	tt.Advance(glowPeriod - time.Duration(now.UnixNano()%int64(glowPeriod)) + 100*time.Millisecond)
 	tt.Frame()
 	if !tt.FramePending() {
 		t.Fatal("a ring moving asked for no frame")

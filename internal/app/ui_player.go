@@ -1,10 +1,12 @@
 package app
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/player"
 )
 
@@ -62,6 +64,15 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 		knob = 1
 	}
 	knob = s.AnimateTo("knob", knob, ui.Snappy)
+	// A timed cover line used to rebuild the page every 40 ms. Keep its
+	// progress sampling on the visible bar, without rebuilding the line.
+	coverTick := false
+	if st == &a.coverScrub && a.npPane == paneCover {
+		lines, _ := pl.Lyrics()
+		if i := lyrics.Index(lines, pl.Position()); i >= 0 {
+			coverTick = len(lines[i].Words) > 0
+		}
+	}
 	s.Draw(func(p *ui.Painter, r ui.Rect) {
 		at := st.v
 		if !st.active {
@@ -86,11 +97,19 @@ func (a *app) scrubber(c *ui.Context, st *scrubState, track, fill ui.Color, heig
 			p.Fill(ui.Rect{X: head - k/2, Y: r.Y + (r.H-k)/2, W: k, H: k}, fill, k/2)
 		}
 		switch {
-		case pl.Playing() && !st.active && dur > 0:
-			// Again when the fill has moved a pixel of the screen, which
-			// takes a good part of a second, rather than every frame.
-			perPixel := dur / float64(r.W*p.Scale())
-			p.After(max(16*time.Millisecond, secs(perPixel)))
+		case pl.Playing() && !st.active && dur > 0 && r.W > 0:
+			delay := dur / float64(r.W*p.Scale())
+			if coverTick {
+				delay = min(delay, 0.04)
+			} else if st == &a.coverScrub && a.npPane != paneCover && pl.Ready() {
+				// Use the absolute timestamp of the next snapped pixel.
+				// Accumulating the remaining fraction from a float32
+				// position can miss a refresh at a half-pixel boundary.
+				next := math.Round(float64(head*p.Scale())) + 0.5
+				fraction := (next/float64(p.Scale()) - float64(r.X)) / float64(r.W)
+				delay = dur*fraction - at
+			}
+			p.After(max(16*time.Millisecond, secs(delay)))
 		}
 	})
 	if hot {

@@ -275,6 +275,22 @@ func (a *app) fmPreviewCovers() (primary, secondary string) {
 	return primary, secondary
 }
 
+// The page owns the full-resolution card and its committed position. The
+// simulation lives longer so returning to the page resumes the same song.
+type fmStage struct {
+	card     ui.Handle
+	opaqueAt time.Time
+	layer    fmASCIILayer
+}
+
+func (a *app) fmMotion() (active, frozen bool) {
+	pl := a.pl
+	frozen = a.nowPlaying || a.npOpen
+	active = (strings.HasPrefix(pl.Radio(), "fm:") || pl.Radio() == heartRadio) &&
+		pl.Current() != nil && pl.Playing() && !pl.Loading() && !frozen
+	return active, frozen
+}
+
 // fmPage is the personal FM: a full-bleed Gemini Neural Expressive iridescent
 // aurora canvas behind the Living ASCII hero card, translucent glass Heart Mode
 // companion card, and upcoming radio track deck while playing.
@@ -308,16 +324,24 @@ func (a *app) fmPage(c *ui.Context) {
 		a.fmAurora.setTarget(now, "", p.dark, fmAuroraDefaultPalette(p.dark), reduceMotion)
 	}
 
-	ui.Column(c.Key("fm-stage")).Grow(1).MinHeight(0).Draw(func(painter *ui.Painter, r ui.Rect) {
-		curFrozen := a.nowPlaying || a.npOpen
-		curActive := (strings.HasPrefix(pl.Radio(), "fm:") || pl.Radio() == heartRadio) &&
-			pl.Current() != nil && pl.Playing() && !pl.Loading() && !curFrozen
+	stage := ui.Column(c.Key("fm-stage")).Grow(1).MinHeight(0)
+	surface := ui.Local(stage, "surface", func() fmStage { return fmStage{opaqueAt: now.Add(pageEnterDuration)} })
+	if active, _ := a.fmMotion(); (!active || reduceMotion) && now.Before(surface.opaqueAt) {
+		// A paused page can open without any subsequent input or redraws.
+		c.After(surface.opaqueAt.Sub(now))
+	}
+	stage.Draw(func(painter *ui.Painter, r ui.Rect) {
+		curActive, curFrozen := a.fmMotion()
 		var energy float32
 		if curActive {
 			lv, live := pl.Levels()
 			energy = fmEnergy(lv[:], live)
 		}
-		a.fmAurora.drawPane(painter, r, p.dark, curActive, curFrozen, reduceMotion, energy)
+		var card ui.Rect
+		if !painter.Now().Before(surface.opaqueAt) {
+			card = surface.card.Bounds(c)
+		}
+		a.fmAurora.drawPane(painter, r, card, p.dark, curActive, curFrozen, reduceMotion, energy)
 	}).Children(func() {
 		ui.Scroll(c.Key("fm")).TrackScroll(&a.pageScroll).Grow(1).MinHeight(0).
 			Padding(top+pageGap, a.pagePadX(c), bottom+48, a.pagePadX(c)).
@@ -352,7 +376,7 @@ func (a *app) fmPage(c *ui.Context) {
 				})
 			})
 			ui.Column(c).Gap(24).Children(func() {
-				a.fmCard(c)
+				a.fmCard(c, surface)
 				a.heartCard(c, p)
 				if upcoming := a.fmUpcomingTracks(5); len(upcoming) > 0 {
 					a.fmUpNext(c, p, upcoming)
@@ -387,7 +411,7 @@ func fmLyricPreview(pl *player.Player) (string, bool) {
 
 // fmCard shows the active Private FM or Heart Mode song over its Living ASCII
 // field, or an editorial prompt backed by real preview cover art when idle.
-func (a *app) fmCard(c *ui.Context) {
+func (a *app) fmCard(c *ui.Context, surface *fmStage) {
 	pl := a.pl
 	onFM := strings.HasPrefix(pl.Radio(), "fm:")
 	onHeart := pl.Radio() == heartRadio && pl.Current() != nil
@@ -408,8 +432,17 @@ func (a *app) fmCard(c *ui.Context) {
 	if coverURL != "" {
 		art = a.art.get(netease.Sized(coverURL, 600), true)
 	}
-	card := ui.Box(c.Key("fm-card")).Height(340).Radius(radiusPanel).Background(ui.Hex("#232328")).TextColor(white).
+	card := ui.Box(c.Key("fm-card")).Height(340).Radius(radiusPanel).Bind(&surface.card).TextColor(white).
 		Shadow(0, 22, 48, -14, a.pal.cardShade)
+	base := ui.Hex("#232328")
+	card.Draw(func(p *ui.Painter, r ui.Rect) {
+		// Once opaque, the ASCII layer covers all but the antialiased edge.
+		if p.Now().Before(surface.opaqueAt) {
+			p.Fill(r, base, radiusPanel)
+		} else {
+			p.Stroke(r, base, radiusPanel, 2/p.Scale())
+		}
+	})
 	reduceMotion := c.Preferences().ReduceMotion
 	if reduceMotion && a.fmASCII.windVel != 0 && a.fmASCII.energy == 0 {
 		// windVel does not affect the rendered ASCII grid; clearing it during
@@ -430,24 +463,28 @@ func (a *app) fmCard(c *ui.Context) {
 		a.fmASCII.setTarget(c.Now(), "", fmDefaultPalette(), nil, reduceMotion)
 	}
 	card.Children(func() {
-		ui.Box(c.Key("fm-ascii-bg")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-			curFrozen := a.nowPlaying || a.npOpen
-			curActive := (strings.HasPrefix(pl.Radio(), "fm:") || pl.Radio() == heartRadio) &&
-				pl.Current() != nil && pl.Playing() && !pl.Loading() && !curFrozen
+		bg := ui.Box(c.Key("fm-ascii-bg")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
+		bg.Draw(func(p *ui.Painter, r ui.Rect) {
+			curActive, curFrozen := a.fmMotion()
 			var energy float32
 			if curActive {
 				lv, live := pl.Levels()
 				energy = fmEnergy(lv[:], live)
 			}
-			a.fmASCII.draw(p, r, radiusPanel, curActive, curFrozen, reduceMotion, energy)
+			var layer *fmASCIILayer
+			if !tracksShaderImages(c) && !p.Now().Before(surface.opaqueAt) {
+				layer = &surface.layer
+			}
+			a.fmASCII.draw(p, r, layer, radiusPanel, curActive, curFrozen, reduceMotion, energy)
 		})
 		// Subtle readability scrim and crisp translucent glass rim over the Living ASCII card.
 		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Radius(radiusPanel).PassThrough().
 			Border(1, white.Alpha(0.14)).
-			LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-				{Color: ui.RGBA(0, 0, 0, 0.34), At: 0},
-				{Color: ui.RGBA(0, 0, 0, 0.14), At: 1},
-			}})
+			LinearGradient(ui.LinearGradient{
+				Angle: 90,
+				From:  ui.RGBA(0, 0, 0, 0.34),
+				To:    ui.RGBA(0, 0, 0, 0.14),
+			})
 		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Padding(32, 44).Gap(42).AlignItems(ui.Center).Children(func() {
 			a.fmCovers(c, tr, art, previewPrimary, previewSecondary, reduceMotion)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(12).Children(func() {
