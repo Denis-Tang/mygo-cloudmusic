@@ -334,9 +334,6 @@ func (a *app) immersive(c *ui.Context, body ui.Element, tr *netease.Track, tint,
 
 	// Soften the darker parts of the cover where the controls sit.
 	var topAlpha, footAlpha float32
-	if l := regions.topLeft.luma; l > 0.30 && l < npLightThreshold {
-		topAlpha = 0.22
-	}
 	if l := regions.topRight.luma; l > 0.30 && l < npLightThreshold {
 		topAlpha = 0.22
 	}

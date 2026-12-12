@@ -506,7 +506,12 @@ func TestNowPlayingHidesItsControlsWhenTheListenerRests(t *testing.T) {
 	a.nowPlaying = true
 	tt := ui.NewTester(a.view, 1200, 800)
 	tt.Frame()
-	if _, ok := tt.Find("返回"); !ok {
+	// Now Playing keeps a single collapse button on the bottom bar, not a
+	// duplicate top-left button over the cover.
+	if _, ok := tt.Find("返回"); ok {
+		t.Fatal("duplicate top-left leave button still appears over the cover")
+	}
+	if _, ok := tt.Find("收起正在播放"); !ok {
 		t.Fatal("no way back over the picture")
 	}
 	if _, ok := tt.Find("更多"); !ok {
@@ -517,7 +522,7 @@ func TestNowPlayingHidesItsControlsWhenTheListenerRests(t *testing.T) {
 	if d := tt.Now().Sub(a.npActiveAt); d < npIdle {
 		t.Errorf("the page woke %v ago, want it resting", d)
 	}
-	if _, ok := tt.Find("返回"); ok {
+	if _, ok := tt.Find("收起正在播放"); ok {
 		t.Error("the way back stayed once the listener rested")
 	}
 	if _, ok := tt.Find("更多"); ok {
@@ -527,11 +532,44 @@ func TestNowPlayingHidesItsControlsWhenTheListenerRests(t *testing.T) {
 	// The move itself asks for the frame that brings them back: they must
 	// not wait for another act.
 	tt.Advance(50 * time.Millisecond)
-	if _, ok := tt.Find("返回"); !ok {
+	if _, ok := tt.Find("收起正在播放"); !ok {
 		t.Error("the way back did not come with the pointer")
 	}
 	if _, ok := tt.Find("更多"); !ok {
 		t.Error("the controls did not come with the pointer")
+	}
+}
+
+// Now Playing must expose only the bottom-left collapse button (never a
+// duplicate top-left button) in both cover and lyrics modes, and clicking it
+// closes Now Playing.
+func TestNowPlayingHasSingleCollapseButton(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]netease.Track{{ID: 1, Name: "宝船", Duration: 200000}})
+	a.pl.SetLyrics([]lyrics.Line{{At: 0, Text: "第一句"}})
+	a.nowPlaying = true
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Advance(npSettle + 50*time.Millisecond)
+	tt.Frame()
+
+	for _, pane := range []int{paneCover, paneLyrics} {
+		a.npPane = pane
+		tt.Frame()
+		if _, ok := tt.Find("返回"); ok {
+			t.Fatalf("pane %d still shows duplicate top-left leave button", pane)
+		}
+		if _, ok := tt.Find("收起正在播放"); !ok {
+			t.Fatalf("pane %d is missing bottom-left collapse button", pane)
+		}
+	}
+	if err := tt.Click("收起正在播放"); err != nil {
+		t.Fatalf("click bottom-left collapse button: %v", err)
+	}
+	tt.Frame()
+	if a.nowPlaying {
+		t.Fatal("clicking bottom-left collapse button did not close Now Playing")
 	}
 }
 

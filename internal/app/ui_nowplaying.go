@@ -283,36 +283,12 @@ func (a *app) nowPlayingBody(c *ui.Context, body ui.Element, tr *netease.Track, 
 	// the bar. There is no other playing page's layout.
 	awake := a.npAwake(c)
 	a.immersive(c, body, tr, tint, accent, regions, w, h)
-	// The top strip drags the window: over the picture, the way back to
-	// the pages, at its left, and named, where the pointer finds it. It is
-	// placed, and comes after the picture that it shows over. The pill goes
-	// with the bar once the listener rests; the strip stays to drag. Resting,
-	// the strip hides the pointer too, its clicks as the picture's.
+	// The top strip drags the window over the picture. Resting, the strip
+	// hides the pointer too; collapsing lives on the bottom bar's left.
 	top := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(topBar(c)).AlignItems(ui.Center).DragWindow()
 	if !awake {
 		top.Cursor(ui.CursorNone)
 	}
-	top.Children(func() {
-		b := reveal(c, leaveButton(c, "返回", npEdgePad(w), regions.topLeft), awake)
-		if !awake {
-			b.Cursor(ui.CursorNone)
-		}
-		if b.Clicked() {
-			a.nowPlaying = false
-		}
-	})
-}
-
-// leaveButton is the icon button at the top left of the playing page,
-// adapting its ink (and a light backing over busy corners) to the cover.
-func leaveButton(c *ui.Context, label string, edge float32, tone regionTone) ui.Element {
-	b := ui.ButtonBase(c.Key("leave")).Size(36, 36).Radius(radiusRow).FocusRing(false).
-		Center().Label(label).Margin(0, 0, 0, edge)
-	styleNPChrome(b, npChromeStyle(tone), false)
-	b.Children(func() {
-		ui.Icon(c, iconDown).Size(20, 20)
-	})
-	return b
 }
 
 // paneButton is one of the buttons over the top of Now Playing, which open
