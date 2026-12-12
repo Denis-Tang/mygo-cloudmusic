@@ -28,6 +28,9 @@ type settings struct {
 	Quality string `json:"quality"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
+	// PlaylistBackdrop shows a clean blurred cover backdrop behind playlist,
+	// daily recommendation, album, and Bilibili playlist headers.
+	PlaylistBackdrop bool `json:"playlistBackdrop"`
 	// Sidebar shows the sidebar of the pages; without it, the pages fill
 	// the window, and a button of the page top's brings the sidebar back.
 	Sidebar bool `json:"sidebar"`
@@ -83,7 +86,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere}
+	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", PlaylistBackdrop: true, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere}
 }
 
 // Where collecting a Bilibili playlist puts it.

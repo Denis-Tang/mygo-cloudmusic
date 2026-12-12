@@ -91,6 +91,11 @@ func (a *app) settingsView(c *ui.Context) {
 					a.changed()
 				}
 			})
+			row("歌单封面背景", "在歌单、每日推荐、专辑和哔哩哔哩歌单顶部柔和显示虚化封面背景", func() {
+				if ui.Switch(c.Key("playlist-backdrop"), &s.PlaylistBackdrop).Label("歌单封面背景").Changed() {
+					a.changed()
+				}
+			})
 		})
 
 		// Only on macOS: elsewhere the icon is always in the notification
