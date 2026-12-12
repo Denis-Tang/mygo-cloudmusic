@@ -9,6 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const githubRepoURL = "https://github.com/Denis-Tang/mygo-cloudmusic"
+
+// openExternal opens a URL in the system browser; tests replace it.
+var openExternal = mygo.Shell.OpenExternal
+
 // openSettings shows settings in the middle of the main window.
 func (a *app) openSettings() {
 	a.appearanceOpen = false
@@ -306,5 +311,13 @@ func (a *app) settingsView(c *ui.Context) {
 				})
 			})
 		}
+
+		group("关于", func() {
+			row("GitHub 仓库", "如果觉得好用，欢迎去 GitHub 点个 Star 支持一下", func() {
+				if softButton(c.Key("github-repo"), "前往 GitHub").Clicked() {
+					_ = openExternal(githubRepoURL)
+				}
+			})
+		})
 	})
 }

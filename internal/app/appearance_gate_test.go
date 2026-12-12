@@ -147,6 +147,29 @@ func TestAppearanceEntryAndSettingsSeparation(t *testing.T) {
 	}
 }
 
+// Clicking the GitHub repository link at the bottom of Settings opens the
+// project's GitHub page.
+func TestSettingsGitHubLinkOpensRepo(t *testing.T) {
+	orig := openExternal
+	defer func() { openExternal = orig }()
+	var opened string
+	openExternal = func(url string) error {
+		opened = url
+		return nil
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	tt := ui.NewTester(a.settingsView, 560, 2200)
+	tt.Frame()
+	if err := tt.Click("前往 GitHub"); err != nil {
+		t.Fatalf("click 前往 GitHub: %v", err)
+	}
+	if opened != githubRepoURL {
+		t.Fatalf("opened URL = %q, want %q", opened, githubRepoURL)
+	}
+}
+
 // Structural ownership gate: every UI beautification field in
 // appearanceSettingFields must exist on settings, be controlled exclusively in
 // ui_appearance.go, and never be referenced in ui_settings.go. Any new setting
