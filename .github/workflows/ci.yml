@@ -27,5 +27,7 @@ jobs:
           GOOS=windows go vet ./...
       - name: Test
         run: go test ./internal/... -skip '^TestNotch'
+      - name: Drawer 120 FPS drag gate
+        run: go test ./internal/app -count=1 -v -run '^TestNowPlayingDrawerDrag.*Gate$'
       - name: Cross-compile Windows tests
         run: GOOS=windows go test -c ./internal/app -o /dev/null
