@@ -113,3 +113,55 @@ func TestLikeComment(t *testing.T) {
 		}
 	}
 }
+
+// Opening the Now Playing drawer used to nest commentsPane's Scroll inside
+// drawerList's Scroll, expanding it to full height and fetching every page
+// immediately without scrolling.
+func TestCommentsWaitForScrollToLoadMore(t *testing.T) {
+	fetches := make(chan int, 8)
+	oldFetch := threadComments
+	threadComments = func(thread string, offset, limit int) (*netease.Comments, error) {
+		fetches <- offset
+		return &netease.Comments{Total: 1499, More: true}, nil
+	}
+	defer func() { threadComments = oldFetch }()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]netease.Track{{ID: 1, Name: "宝船", Duration: 200000}})
+	hot := make([]netease.Comment, 15)
+	for i := range hot {
+		hot[i] = netease.Comment{ID: int64(100 + i), Content: "热评内容"}
+	}
+	latest := make([]netease.Comment, 30)
+	for i := range latest {
+		latest[i] = netease.Comment{ID: int64(200 + i), Content: "最新评论内容"}
+	}
+	a.comments = commentState{
+		track:  1,
+		thread: "R_SO_4_1",
+		hot:    hot,
+		latest: latest,
+		total:  1499,
+		more:   true,
+		loaded: true,
+	}
+	a.nowPlaying, a.npPane = true, paneQueue
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	select {
+	case off := <-fetches:
+		t.Fatalf("fetched next page at offset %d without scrolling", off)
+	default:
+	}
+
+	a.comments.list.ScrollToEnd()
+	tt.Frame()
+	tt.Frame()
+	if off := wait(t, fetches, "next comments page"); off != len(latest) {
+		t.Errorf("scrolled to end fetched offset %d, want %d", off, len(latest))
+	}
+}

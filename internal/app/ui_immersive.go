@@ -712,7 +712,7 @@ const (
 // falls outside it, or the escape key.
 type npDrawer struct {
 	open      bool
-	scrolls   [2]ui.ScrollState
+	queueList ui.ListState
 	collapsed [2]bool
 	position  ui.Point
 	share     float32
@@ -752,10 +752,10 @@ func (a *app) npDrawerPanel(c *ui.Context, tr *netease.Track) {
 			ui.Box(c).Size(36, 3).Radius(radiusPill).Background(white.Alpha(0.25))
 		})
 		queue := func() {
-			a.drawerList(c.Key("queue"), "待播清单", iconQueue, &d.collapsed[0], &d.scrolls[0], nil, func() { a.queuePane(c) })
+			a.drawerList(c.Key("queue"), "待播清单", iconQueue, &d.collapsed[0], nil, func() { a.queuePane(c) })
 		}
 		comments := func() {
-			a.drawerList(c.Key("comments"), "评论", iconComment, &d.collapsed[1], &d.scrolls[1], &a.tabCount, func() { a.commentsPane(c, tr) })
+			a.drawerList(c.Key("comments"), "评论", iconComment, &d.collapsed[1], &a.tabCount, func() { a.commentsPane(c, tr) })
 		}
 		if !d.collapsed[0] && !d.collapsed[1] {
 			ui.SplitVerticalPercent(c.Key("split"), &d.share, queue, comments).Grow(1).MinHeight(0)
@@ -772,8 +772,8 @@ func (a *app) npDrawerPanel(c *ui.Context, tr *netease.Track) {
 	}
 }
 
-// drawerList folds at its heading and scrolls within the room its pane provides.
-func (a *app) drawerList(c *ui.Context, title string, icon *ui.SVG, collapsed *bool, scroll *ui.ScrollState, roll *rollState, rows func()) {
+// drawerList folds at its heading and gives its pane a bounded box to scroll in.
+func (a *app) drawerList(c *ui.Context, title string, icon *ui.SVG, collapsed *bool, roll *rollState, body func()) {
 	list := ui.Column(c).MinHeight(0).AlignItems(ui.Stretch)
 	if *collapsed {
 		list.Height(drawerHead).Shrink(0)
@@ -813,18 +813,15 @@ func (a *app) drawerList(c *ui.Context, title string, icon *ui.SVG, collapsed *b
 		if *collapsed {
 			return
 		}
-		// Its rows are laid out one under the other, and stretched across
-		// the list: a row of its own width would take only its words.
-		ui.Scroll(c.Key("body")).Grow(1).MinHeight(0).TrackScroll(scroll).Padding(0, 2, 6, 2).Width(npDrawerW - 2*16 - 6).
+		// Keep a bounded viewport so virtualized lists build only visible rows.
+		ui.Column(c.Key("body")).Grow(1).MinHeight(0).Width(npDrawerW - 2*16 - 6).
 			AlignItems(ui.Stretch).
 			Transition(ui.ElementTransition{
 				Animation: &ui.Snappy,
 				Colors:    true,
 				Enter:     &ui.Motion{Collapse: true},
 				Exit:      &ui.Motion{Collapse: true},
-			}).Children(func() {
-			ui.Column(c).AlignItems(ui.Stretch).Children(rows)
-		})
+			}).Children(body)
 	})
 }
 
