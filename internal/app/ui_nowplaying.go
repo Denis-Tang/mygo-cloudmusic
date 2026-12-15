@@ -701,18 +701,29 @@ func (g *lyricGlide) step(c *ui.Context, s *ui.ScrollState) float32 {
 	return float32(lag)
 }
 
-// queuePane lists the whole queue in play order, the track playing marked
-// among the others: a click plays one there, and the list stays as it is.
-// Its rows are laid out one under the other, in the panel that scrolls
-// them: a list of its own inside would scroll twice.
+type queueRowKey struct {
+	idx int
+	id  int64
+}
+
+// queuePane lists the queue in play order in a virtualized list, the track
+// playing marked among the others: a click plays one there, and the list
+// stays as it is.
 func (a *app) queuePane(c *ui.Context) {
 	pl := a.pl
 	order, at := pl.PlayOrder()
-	ui.Column(c).Gap(2).Children(func() {
-		for r, i := range order {
-			tr := &pl.Queue()[i]
+	queue := pl.Queue()
+	ui.List(c.Key("queue-list"), &a.npDrawer.queueList, len(order)).
+		ItemKey(func(r int) any {
+			i := order[r]
+			return queueRowKey{idx: i, id: queue[i].ID}
+		}).
+		Rows(func(lr ui.ListRow) {
+			r := lr.Index
+			i := order[r]
+			tr := &queue[i]
 			playing := r == at
-			row := ui.ButtonBase(c.Key(i)).Height(52).PaddingX(10).Gap(12).Radius(radiusRow).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
+			row := ui.ButtonBase(c.Key(queueRowKey{idx: i, id: tr.ID})).Height(52).PaddingX(10).Gap(12).Radius(radiusRow).AlignItems(ui.Center).FocusRing(false).Label(tr.Name)
 			bg := ui.Transparent
 			switch {
 			case playing:
@@ -736,6 +747,5 @@ func (a *app) queuePane(c *ui.Context) {
 			if row.Clicked() && tr.Playable() && !playing {
 				pl.Jump(i)
 			}
-		}
-	})
+		}).Grow(1).MinHeight(0).Gap(2).Padding(0, 2, 6, 2)
 }

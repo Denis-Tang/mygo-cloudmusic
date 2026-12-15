@@ -233,3 +233,75 @@ func TestPausedFMCompositeBudget(t *testing.T) {
 		t.Fatal("resizing within a cell should update the composite alone")
 	}
 }
+
+// Dragging the Now Playing drawer used to rebuild and lay out every track in
+// the queue and every loaded comment on both build passes of each drag move.
+func TestNowPlayingDrawerDragVirtualizesLists(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	const nTracks = 500
+	tracks := make([]netease.Track, nTracks)
+	for i := range tracks {
+		tracks[i] = netease.Track{
+			ID:       int64(i + 1),
+			Name:     "宝船",
+			Artists:  []netease.Artist{{ID: int64(i + 1), Name: "DOUDOU"}},
+			Duration: 200000,
+		}
+	}
+	a.pl.Cue(tracks)
+	a.pl.SetLyrics(nil)
+	hot := make([]netease.Comment, 15)
+	for i := range hot {
+		hot[i] = netease.Comment{ID: int64(1000 + i), Content: "热门评论测试内容"}
+		hot[i].User.Nickname = "热评用户"
+	}
+	latest := make([]netease.Comment, 300)
+	for i := range latest {
+		latest[i] = netease.Comment{ID: int64(2000 + i), Content: "最新评论测试内容"}
+		latest[i].User.Nickname = "最新用户"
+	}
+	a.comments = commentState{
+		track:  tracks[0].ID,
+		thread: tracks[0].Thread(),
+		hot:    hot,
+		latest: latest,
+		total:  1499,
+		more:   false,
+		loaded: true,
+	}
+	a.nowPlaying, a.npPane = true, paneQueue
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	grip, ok := tt.Find("移动更多面板")
+	if !ok {
+		t.Fatal("no panel grip")
+	}
+	x, y := grip.X+grip.W/2, grip.Y+grip.H/2
+	tt.Press(x, y)
+	for i := 1; i <= 10; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Move(x+float32(i*10), y-float32(i*5))
+	}
+	tt.Release(x+100, y-50)
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	if a.npDrawer.position.X < 90 || a.npDrawer.position.Y > -40 {
+		t.Fatalf("drawer did not follow drag: position = %+v", a.npDrawer.position)
+	}
+	qFirst, qLast := a.npDrawer.queueList.Visible()
+	if qLast < qFirst || qLast-qFirst+1 > 12 {
+		t.Fatalf("queue visible rows = [%d, %d], want a small virtualized window", qFirst, qLast)
+	}
+	cFirst, cLast := a.comments.list.Visible()
+	if cLast < cFirst || cLast-cFirst+1 > 12 {
+		t.Fatalf("comments visible rows = [%d, %d], want a small virtualized window", cFirst, cLast)
+	}
+	if n := framesAt(a, tt, 0); n > 3 {
+		t.Errorf("settled drawer asked for %d frames a second", n)
+	}
+}

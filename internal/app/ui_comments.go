@@ -28,7 +28,7 @@ type commentState struct {
 	loaded  bool
 	loading bool
 	err     string
-	scroll  ui.ScrollState
+	list    ui.ListState
 }
 
 // commentPage is how many comments a page loads.
@@ -199,49 +199,80 @@ func (a *app) commentsPane(c *ui.Context, tr *netease.Track) {
 		return
 	}
 	now := c.Now()
-	scroll := ui.Scroll(c.Key("comments")).Grow(1).TrackScroll(&cs.scroll).Padding(0, 0, 32, 0)
-	var end ui.Rect
-	scroll.Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			if len(cs.hot) > 0 {
+	hotHead := 0
+	if len(cs.hot) > 0 {
+		hotHead = 1
+	}
+	latestHeadAt := hotHead + len(cs.hot)
+	latestStart := latestHeadAt + 1
+	loadingAt := latestStart + len(cs.latest)
+	footAt := loadingAt
+	if cs.loading {
+		footAt++
+	}
+	totalRows := footAt + 1
+
+	ui.List(c.Key("comments"), &cs.list, totalRows).
+		ItemKey(func(i int) any {
+			switch {
+			case hotHead == 1 && i == 0:
+				return "hot-head"
+			case hotHead == 1 && i < latestHeadAt:
+				return commentKey{true, cs.hot[i-1].ID}
+			case i == latestHeadAt:
+				return "latest-head"
+			case i < loadingAt:
+				return commentKey{false, cs.latest[i-latestStart].ID}
+			case cs.loading && i == loadingAt:
+				return "more"
+			default:
+				return "foot"
+			}
+		}).
+		Rows(func(lr ui.ListRow) {
+			i := lr.Index
+			switch {
+			case hotHead == 1 && i == 0:
 				commentHeading(c, "精彩评论")
-				for i := range cs.hot {
-					a.commentRow(c.Key(commentKey{true, cs.hot[i].ID}), &cs.hot[i], now)
-				}
-			}
-			commentHeading(c, "最新评论 "+count(cs.total))
-			for i := range cs.latest {
-				a.commentRow(c.Key(commentKey{false, cs.latest[i].ID}), &cs.latest[i], now)
-			}
-			if cs.loading {
+			case hotHead == 1 && i < latestHeadAt:
+				cm := &cs.hot[i-1]
+				a.commentRow(c.Key(commentKey{true, cm.ID}), cm, now)
+			case i == latestHeadAt:
+				commentHeading(c, "最新评论 "+count(cs.total))
+			case i < loadingAt:
+				cm := &cs.latest[i-latestStart]
+				a.commentRow(c.Key(commentKey{false, cm.ID}), cm, now)
+			case cs.loading && i == loadingAt:
 				commentSkeleton(c.Key("more"), npShimmer(c), 2)
+			default:
+				ui.Row(c.Key("foot")).Height(44).Center().Children(func() {
+					switch {
+					case cs.loading:
+					case cs.err != "":
+						retry := ui.ButtonBase(c.Key("retry")).Padding(6, 14).Radius(radiusPill).Label("重试")
+						rbg := white.Alpha(0.1)
+						if retry.Hovered() {
+							rbg = white.Alpha(0.18)
+						}
+						retry.Background(retry.AnimateColor("bg", rbg, hoverFade))
+						retry.Children(func() {
+							ui.Text(c, "加载失败，点按重试").FontSize(15).TextColor(white.Alpha(0.82))
+						})
+						if retry.Clicked() {
+							a.loadComments()
+						}
+					case !cs.more:
+						ui.Text(c, "没有更多评论了").FontSize(14).TextColor(white.Alpha(0.64))
+					}
+				})
 			}
-			ui.Row(c.Key("foot")).Height(44).Center().Children(func() {
-				switch {
-				case cs.loading:
-				case cs.err != "":
-					retry := ui.ButtonBase(c.Key("retry")).Padding(6, 14).Radius(radiusPill).Label("重试")
-					rbg := white.Alpha(0.1)
-					if retry.Hovered() {
-						rbg = white.Alpha(0.18)
-					}
-					retry.Background(retry.AnimateColor("bg", rbg, hoverFade))
-					retry.Children(func() {
-						ui.Text(c, "加载失败，点按重试").FontSize(15).TextColor(white.Alpha(0.82))
-					})
-					if retry.Clicked() {
-						a.loadComments()
-					}
-				case !cs.more:
-					ui.Text(c, "没有更多评论了").FontSize(14).TextColor(white.Alpha(0.64))
-				}
-			})
-			end = ui.Box(c.Key("end")).Height(0).Bounds()
-		})
-	})
-	// The next page, once the foot is within a screen of coming into view.
-	if box := scroll.Bounds(); cs.more && !cs.loading && cs.err == "" && end.W > 0 && end.Y < box.Y+box.H*2 {
-		a.loadComments()
+		}).Grow(1).MinHeight(0).Gap(2).Padding(0, 2, 32, 2)
+
+	// Load the next page only once the listener scrolls near the end of what is loaded.
+	if cs.more && !cs.loading && cs.err == "" {
+		if _, last := cs.list.Visible(); last >= 0 && last >= loadingAt-6 {
+			a.loadComments()
+		}
 	}
 }
 
