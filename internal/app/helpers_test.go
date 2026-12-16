@@ -25,6 +25,7 @@ func newTestApp() *app {
 			FetchArtist:    func(int64) (*netease.ArtistSnapshot, error) { return nil, errors.New("offline") },
 		},
 		post:       func(func()) {},
+		reportNow:  func() time.Time { return blockCutoff },
 		lyricAt:    -1, queueAt: -1,
 	}
 	a.art = newArtCache(func(func()) {})

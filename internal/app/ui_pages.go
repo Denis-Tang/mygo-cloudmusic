@@ -99,6 +99,7 @@ func (a *app) homePage(c *ui.Context) {
 	// with the sidebar's first nav item ("为你推荐", at 74px).
 	ui.Scroll(c.Key("home")).TrackScroll(&a.pageScroll).Grow(1).Padding(top+pageGap, pad, bottom+48, pad).ScrollbarInsets(top, 0, bottom, 0).Children(func() {
 		a.startMark(c)
+		a.homeCampaignBanner(c)
 		if loading && len(a.daily) == 0 {
 			a.pageShimmer(c).bone(c.Key("daily"), dailyRadius).Height(a.dailyCardHeight(c))
 		} else {

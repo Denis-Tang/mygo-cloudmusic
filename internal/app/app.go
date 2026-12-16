@@ -12,9 +12,11 @@ import (
 	"netease-music-mygo/internal/bilibili"
 	"netease-music-mygo/internal/control"
 	"netease-music-mygo/internal/diag"
+	"netease-music-mygo/internal/history"
 	"netease-music-mygo/internal/local"
 	"netease-music-mygo/internal/netease"
 	"netease-music-mygo/internal/player"
+	"netease-music-mygo/internal/report"
 	"netease-music-mygo/internal/trackfilter"
 )
 
@@ -298,6 +300,27 @@ type app struct {
 	restored       bool   // playback picked up where it was left
 	savedSession   string // the session as last kept
 	sessionDue     bool   // a save of the session is due
+
+	// Local-only listening history and built-in annual report state.
+	playHistory      *history.Store
+	tracker          *history.Tracker
+	historyTickDue   bool
+	historyStats     history.Stats
+	historyUsedReady bool
+	historyClearOpen bool
+
+	reportOpen      bool
+	reportLoading   bool
+	reportData      *report.Report
+	reportSlide     int
+	reportErr       string
+	reportExporting bool
+	reportSavingPL  bool
+	reportBackdrop  *ui.Canvas
+	reportBgW       int
+	reportBgH       int
+	reportBgSlide   int
+	reportNow       func() time.Time
 }
 
 // postToWindow runs fn on the main thread and redraws both windows.
@@ -329,6 +352,7 @@ func (a *app) syncExternal() {
 	a.syncTaskbar()
 	a.keepSession()
 	a.syncCaptions()
+	a.syncHistory()
 	a.redraw()
 }
 
@@ -391,6 +415,7 @@ func Run() error {
 	a.useUpdater()
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
+		a.initHistory()
 		a.filter = newFilter()
 		a.settings.applyAppearance()
 		a.npPane = a.lyricsPaneChosen()
@@ -511,6 +536,7 @@ func Run() error {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
+		a.flushHistory()
 		a.settings.Volume = a.volume
 		a.settings.save()
 		a.saveSession()

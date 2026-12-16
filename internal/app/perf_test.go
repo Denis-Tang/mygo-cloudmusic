@@ -8,6 +8,7 @@ import (
 
 	"netease-music-mygo/internal/lyrics"
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/report"
 )
 
 // playingApp is an app playing a track with lyrics, at a position the test
@@ -303,5 +304,41 @@ func TestNowPlayingDrawerDragVirtualizesLists(t *testing.T) {
 	}
 	if n := framesAt(a, tt, 0); n > 3 {
 		t.Errorf("settled drawer asked for %d frames a second", n)
+	}
+}
+
+// Once settled on a slide, the annual report view asks for zero idle frames.
+func TestAnnualReportIdleFrameBudget(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	dir := t.TempDir()
+	st := seedAnnualHistory(t, dir)
+	evs, err := st.LoadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := report.Build(*report.LatestCampaign(loc), evs, loc)
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.reportOpen = true
+	a.reportData = &built
+	a.reportSlide = 4 // 24-hour chart slide
+
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	asked := 0
+	for range 60 {
+		tt.Advance(time.Second / 60)
+		if tt.FramePending() {
+			asked++
+			tt.Frame()
+		}
+	}
+	if asked > 0 {
+		t.Errorf("settled annual report asked for %d idle frames/sec, want 0", asked)
 	}
 }

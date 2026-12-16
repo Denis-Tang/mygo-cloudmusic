@@ -1,12 +1,15 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"netease-music-mygo/internal/report"
 )
 
 const githubRepoURL = "https://github.com/Denis-Tang/mygo-cloudmusic"
@@ -20,6 +23,7 @@ func (a *app) openSettings() {
 	a.settingsOpen = true
 	a.showMain()
 	a.measureCache()
+	a.measureHistory()
 	a.redraw()
 }
 
@@ -259,6 +263,39 @@ func (a *app) settingsView(c *ui.Context) {
 					a.clearCache()
 				}
 			})
+		})
+
+		group("听歌记录与年度报告", func() {
+			row("记录本机听歌历史", "仅统计本客户端内播放的曲目与时长，全部保存在本机文件，绝不上传云端；"+a.historyUsage(), func() {
+				if ui.Switch(c.Key("record-history"), &s.RecordHistory).Label("开关：记录本机听歌历史").Changed() {
+					a.setRecordHistory(s.RecordHistory)
+					a.changed()
+				}
+			})
+			row("本机记录文件", "纯文本 JSONL 按年存放在用户数据目录，可随时查看、备份或彻底清空", func() {
+				ui.Row(c).Gap(8).Children(func() {
+					if softButton(c.Key("open-history-dir"), "打开目录").Label("打开听歌记录目录").Clicked() {
+						a.openHistoryFolder()
+					}
+					if softButton(c.Key("export-history"), "导出备份").Label("导出听歌记录").Disabled(a.historyStats.Events <= 0).Clicked() {
+						a.exportHistory()
+					}
+					if softButton(c.Key("clear-history"), "清空").Label("清空听歌记录").Disabled(a.historyStats.Events <= 0).Clicked() {
+						a.historyClearOpen = true
+					}
+				})
+			})
+			if camp := a.activeCampaign(); camp != nil {
+				row(camp.Title, camp.Subtitle, func() {
+					if accentButton(c.Key("settings-open-report"), "查看报告").Label("打开年度听歌报告").Clicked() {
+						a.openAnnualReport()
+					}
+				})
+			} else if latest := report.LatestCampaign(a.reportTime().Location()); latest != nil {
+				desc := fmt.Sprintf("每年春节前随版本活动开启（本期窗口：%s 至 %s），届时将仅使用你的本机数据生成报告",
+					latest.ActiveFrom.Format("2006-01-02"), latest.ActiveUntil.Format("2006-01-02"))
+				row(latest.Title, desc, func() {})
+			}
 		})
 
 		group("账号", func() {

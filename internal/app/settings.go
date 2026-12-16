@@ -85,12 +85,19 @@ type settings struct {
 	// playlists in: only this machine keeps it, the site never hears of it.
 	MineOrder  []int64 `json:"mineOrder,omitempty"`
 	SavedOrder []int64 `json:"savedOrder,omitempty"`
+	// RecordHistory controls whether playback inside this client is saved to
+	// lightweight local JSONL files under PathUserData/history (never uploaded).
+	RecordHistory bool `json:"recordHistory"`
+	// DismissedCampaigns remembers annual report campaign IDs whose promo banner
+	// the listener dismissed; the report remains reachable in Settings during the
+	// campaign window.
+	DismissedCampaigns []string `json:"dismissedCampaigns,omitempty"`
 
 	path string // where they were loaded from, and are saved to
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere}
+	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere, RecordHistory: true}
 }
 
 // Top scroll edge visual styles selectable in Appearance settings.

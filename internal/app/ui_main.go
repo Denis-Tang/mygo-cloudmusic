@@ -132,7 +132,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.npActiveAt = ev.Time
 		return rested && ev.Kind == ui.InputPointerMove
 	})
-	if !a.settingsOpen && !a.appearanceOpen && !c.Focused(a.searchBox) {
+	if !a.settingsOpen && !a.appearanceOpen && !a.historyClearOpen && !c.Focused(a.searchBox) {
 		// Space plays and pauses wherever the focus is, as in Music. On
 		// the container around everything, it comes before a button the
 		// pointer focused, which would take Space as a click; on the
@@ -144,7 +144,7 @@ func (a *app) viewBody(c *ui.Context) {
 	}
 	npOpen, npSettled := a.npState(c)
 	root.Children(func() {
-		arcActive := (!npOpen || !npSettled) && a.arcBackdropActive()
+		arcActive := (!npOpen || !npSettled) && !a.reportOpen && a.arcBackdropActive()
 		page := ui.Row(c.Key("page")).Fill().AlignItems(ui.Stretch)
 		if !c.Vibrancy() || arcActive {
 			page.Background(p.bg)
@@ -170,15 +170,13 @@ func (a *app) viewBody(c *ui.Context) {
 			curW = targetW
 		}
 		a.sidebarCurW, a.sidebarReady = curW, true
-		if npOpen || !a.settings.Sidebar {
+		if npOpen || a.reportOpen || !a.settings.Sidebar {
 			a.sidebarResizing = false
 		}
 		page.Children(func() {
-			if npOpen && npSettled {
-				// Covered by Now Playing: not built, which would cost each
-				// of its frames as much again as the stage itself. Where
-				// it is scrolled is the app's (pageScroll, navScroll,
-				// trackList), so it shows again as it was.
+			if (npOpen && npSettled) || a.reportOpen {
+				// Covered by Now Playing or Annual Report: not built, which
+				// avoids wasting layout/paint frames underneath.
 				return
 			}
 			if curW > 0 {
@@ -208,17 +206,20 @@ func (a *app) viewBody(c *ui.Context) {
 				a.pageTop(c)
 			})
 		})
-		if !npOpen || !npSettled {
+		if (!npOpen || !npSettled) && !a.reportOpen {
 			a.playerBar(c)
 		}
-		if !npOpen && a.settings.Sidebar && sideOpen >= 0.995 {
+		if !npOpen && !a.reportOpen && a.settings.Sidebar && sideOpen >= 0.995 {
 			a.sidebarResizeHandle(c, curW)
 		}
-		if !npOpen {
+		if !npOpen && !a.reportOpen {
 			a.sidebarToggle(c)
 		}
-		a.nowPlayingLayer(c, npOpen, npSettled)
-		a.dragCardLayer(c)
+		if !a.reportOpen {
+			a.nowPlayingLayer(c, npOpen, npSettled)
+			a.dragCardLayer(c)
+		}
+		a.annualReportLayer(c)
 	})
 	a.loginDialog(c)
 	a.collectDialogBody(c)
@@ -235,6 +236,7 @@ func (a *app) viewBody(c *ui.Context) {
 	a.deletePlaylistDialog(c)
 	a.appearanceDialog(c)
 	a.settingsDialog(c)
+	a.historyClearDialog(c)
 	a.windowControls(c)
 	if a.toast != "" {
 		c.AddToast(ui.Toast{ID: "status", Title: a.toast, Timeout: 2500 * time.Millisecond})
@@ -253,9 +255,16 @@ func (a *app) shortcuts(c *ui.Context) {
 	c.OnShortcut(ui.Cmd, ui.KeyBracketLeft, a.back)
 	c.OnShortcut(ui.Cmd, ui.KeyBracketRight, a.goForward)
 	c.OnShortcut(ui.Cmd, ui.KeyF, func() {
+		a.reportOpen = false
 		a.nowPlaying = false
 		a.searchBox.Focus(c)
 	})
+	if a.reportOpen {
+		c.OnShortcut(0, ui.KeyEscape, a.closeAnnualReport)
+		c.OnShortcut(0, ui.KeyRight, a.reportNext)
+		c.OnShortcut(0, ui.KeyLeft, a.reportPrev)
+		return
+	}
 	if a.nowPlaying {
 		// The escape leaves the reading and the drawers first, the playing
 		// page then, the pages' way back for the last. The panel of the
@@ -316,6 +325,10 @@ func (a *app) load(r route) {
 // back goes to the page before, as the back button of a mouse does, or
 // closes Now Playing, which covers the pages.
 func (a *app) back() {
+	if a.reportOpen {
+		a.reportOpen = false
+		return
+	}
 	if a.nowPlaying {
 		a.nowPlaying = false
 		return
@@ -365,6 +378,7 @@ func (a *app) sidebar(c *ui.Context) {
 			}
 			a.mineSidebar(c)
 		})
+		a.sidebarCampaignItem(c)
 	})
 }
 
