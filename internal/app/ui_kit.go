@@ -138,7 +138,7 @@ func accentButton(c *ui.Context, label string) ui.Element {
 	bg := p.accent
 	switch {
 	case b.Pressed():
-		bg = p.accent.Mix(ui.RGB(0, 0, 0), 0.1)
+		bg = p.accentPressed()
 	case b.Hovered():
 		bg = p.accent.Mix(ui.RGB(255, 255, 255), 0.12)
 	}
@@ -305,8 +305,8 @@ func paletteFor(t *ui.Theme) palette {
 			hairline:  ui.RGBA(255, 255, 255, 0.07),
 			hover:     ui.RGBA(255, 255, 255, 0.06),
 			press:     ui.RGBA(255, 255, 255, 0.1),
-			accent:    ui.Oklch(0.66, 0.2, 22),
-			onAccent:  ui.Hex("#ffffff"),
+			accent:    t.Accent,
+			onAccent:  t.AccentText,
 			ink:       ui.Hex("#1d1d1f"),
 			cardShade: ui.RGBA(0, 0, 0, 0.45),
 		}
@@ -320,8 +320,8 @@ func paletteFor(t *ui.Theme) palette {
 		hairline:  ui.RGBA(0, 0, 0, 0.07),
 		hover:     ui.RGBA(0, 0, 0, 0.04),
 		press:     ui.RGBA(0, 0, 0, 0.08),
-		accent:    ui.Oklch(0.6, 0.21, 24),
-		onAccent:  ui.Hex("#ffffff"),
+		accent:    t.Accent,
+		onAccent:  t.AccentText,
 		ink:       ui.Hex("#1d1d1f"),
 		cardShade: ui.RGBA(0, 0, 0, 0.16),
 	}

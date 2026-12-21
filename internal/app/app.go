@@ -515,7 +515,7 @@ func Run() error {
 			a.freshenHome()
 			a.checkUpdatesSoon()
 		})
-		a.applyTray()
+		a.applyAppIcon()
 		if shotHook != nil {
 			shotHook(a)
 		}

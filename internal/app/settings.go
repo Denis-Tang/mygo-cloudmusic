@@ -28,6 +28,12 @@ type settings struct {
 	Quality string `json:"quality"`
 	// Appearance is light, dark, or system to follow the system.
 	Appearance string `json:"appearance"`
+	// AccentColor selects an accent pair for light and dark themes.
+	AccentColor string `json:"accentColor"`
+	// ClassicIcon opts into the original record instead of the natural sign.
+	ClassicIcon bool `json:"classicIcon"`
+	// IconColor uses the accent palette independently; empty keeps the original gold.
+	IconColor string `json:"iconColor,omitempty"`
 	// PlaylistBackdrop shows a clean blurred cover backdrop behind playlist,
 	// daily recommendation, album, and Bilibili playlist headers.
 	PlaylistBackdrop bool `json:"playlistBackdrop"`
@@ -97,7 +103,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere, RecordHistory: true}
+	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", AccentColor: defaultAccentID, PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere, RecordHistory: true}
 }
 
 // Top scroll edge visual styles selectable in Appearance settings.
@@ -166,14 +172,39 @@ func moveDir(old, dir string) {
 
 // loadSettings reads the settings, or returns the defaults.
 func loadSettings() settings {
-	s := defaultSettings()
-	if path, err := settingsPath(); err == nil {
-		if b, err := os.ReadFile(path); err == nil {
-			json.Unmarshal(b, &s)
-		}
-		s.path = path
+	path, err := settingsPath()
+	if err != nil {
+		return defaultSettings()
 	}
-	return s
+	return loadSettingsFile(path)
+}
+
+func loadSettingsFile(path string) settings {
+	s := defaultSettings()
+	s.path = path
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return s
+	}
+
+	var fields *struct {
+		AccentColor json.RawMessage `json:"accentColor"`
+		ClassicIcon json.RawMessage `json:"classicIcon"`
+		IconColor   json.RawMessage `json:"iconColor"`
+	}
+	if err := json.Unmarshal(b, &fields); err != nil || fields == nil {
+		return s
+	}
+	loaded := s
+	if err := json.Unmarshal(b, &loaded); err != nil {
+		return s
+	}
+	// Stable releases had none of these fields. Previews always wrote
+	// accentColor, even when they omitted classicIcon for the natural sign.
+	if fields.AccentColor == nil && fields.ClassicIcon == nil && fields.IconColor == nil {
+		loaded.ClassicIcon = true
+	}
+	return loaded
 }
 
 // save keeps the settings where they were loaded from; defaults that were

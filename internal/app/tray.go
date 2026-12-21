@@ -6,6 +6,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // The app's icon in the menu bar on macOS, as the settings choose
@@ -13,9 +14,7 @@ import (
 // While it shows, closing the window leaves the music playing there, until
 // the listener quits; the icon opens the window again.
 
-// trayTemplate is the record and tonearm of the app's icon, black on
-// transparent for macOS to tint: 15.6 points tall in the menu bar's 18, at
-// 2×, as icon/tray draws it.
+// trayTemplate is the natural sign, black on transparent for macOS to tint.
 //
 //go:embed tray/tray-template.png
 var trayTemplate []byte
@@ -24,6 +23,27 @@ var trayTemplate []byte
 //
 //go:embed tray/tray.png
 var trayColor []byte
+
+//go:embed tray/tray-classic-template.png
+var classicTrayTemplate []byte
+
+//go:embed tray/tray-classic.png
+var classicTrayColor []byte
+
+func (s settings) trayIcon(tint ui.Color) (png []byte, template bool) {
+	// A macOS template discards the user's chosen color.
+	if runtime.GOOS == "darwin" && tint == logoGold {
+		if s.ClassicIcon {
+			return classicTrayTemplate, true
+		}
+		return trayTemplate, true
+	}
+	art := trayColor
+	if s.ClassicIcon {
+		art = classicTrayColor
+	}
+	return tintedIconPNG(art, tint), false
+}
 
 // appIcons are where the app's icon shows on macOS, with their names: the
 // Dock and the menu bar, the Dock alone, or the menu bar alone.
@@ -74,10 +94,7 @@ func (a *app) changeAppIcon() {
 func (a *app) applyTray() {
 	switch show := showsTray(a.settings); {
 	case show && a.tray == nil:
-		icon, template := trayColor, false
-		if runtime.GOOS == "darwin" {
-			icon, template = trayTemplate, true
-		}
+		icon, template := a.settings.trayIcon(a.settings.iconTint(mygo.Theme.IsDark()))
 		t, err := mygo.NewTray(mygo.TrayOptions{ID: "cloudmusic", Icon: icon, IconIsTemplate: template, ToolTip: mygo.App.Name(), Menu: a.trayMenu()})
 		if err != nil {
 			log.Println("tray:", err)

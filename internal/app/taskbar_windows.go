@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log"
 	"math"
 	"strings"
 	"syscall"
@@ -128,6 +129,7 @@ type taskbarControls struct {
 	state         taskbarState
 	iconSize      int
 	icons         taskbarIcons
+	appIcon       appWindowIcons
 	mainTitle     string
 	mainTitled    bool
 	proxyTitle    string
@@ -475,6 +477,7 @@ func (t *taskbarControls) close() {
 	t.clear()
 	t.unregisterTab()
 	t.thumb.close()
+	t.appIcon.close(t.hwnd)
 	if t.list != 0 {
 		taskbarCOM(t.list, taskbarListRelease)
 		t.list = 0
@@ -513,6 +516,11 @@ func (t *taskbarControls) handleMessage(msg, wParam, lParam uintptr) bool {
 			t.unregisterTab()
 		} else {
 			t.refresh()
+		}
+	case msg == wmDPIChanged && t.appIcon.png != nil:
+		// The new horizontal DPI is in the low word of WM_DPICHANGED.
+		if err := t.setAppIcon(t.appIcon.png, wParam&0xffff); err != nil {
+			log.Println("app icon:", err)
 		}
 	case taskbarButtonCreatedMsg != 0 && uint32(msg) == taskbarButtonCreatedMsg:
 		// Explorer may already have a tab registered by WM_SHOWWINDOW.

@@ -195,7 +195,7 @@ func (a *app) settingsView(c *ui.Context) {
 		// macOS-only system integration.
 		if runtime.GOOS == "darwin" {
 			group("系统集成", func() {
-				row("应用图标", "显示在菜单栏时，关闭窗口后可从菜单栏图标打开", func() {
+				row("图标显示位置", "显示在菜单栏时，关闭窗口后可从菜单栏图标打开", func() {
 					labels := make([]string, len(appIcons))
 					chosen := appIcons[0].label
 					for i, ic := range appIcons {
@@ -204,7 +204,7 @@ func (a *app) settingsView(c *ui.Context) {
 							chosen = ic.label
 						}
 					}
-					if selectField(c.Key("app-icon"), &chosen, labels).Label("应用图标").Width(180).Shrink(0).Changed() {
+					if selectField(c.Key("app-icon"), &chosen, labels).Label("图标显示位置").Width(180).Shrink(0).Changed() {
 						for _, ic := range appIcons {
 							if ic.label == chosen {
 								s.AppIcon = ic.id

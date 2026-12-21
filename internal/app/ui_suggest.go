@@ -32,11 +32,14 @@ var (
 	logoWarm          = ui.Hex("#E39B64")
 )
 
-// sidebarLogoColor returns the sidebar logo's tint along its slow breath
-// between the original gold and warm amber-gold.
-func sidebarLogoColor(now time.Time, still bool) ui.Color {
+// The original gold breathes toward amber; custom colors stay in their own hue.
+func sidebarLogoColor(now time.Time, still bool, tint ui.Color) ui.Color {
+	end, rest := tint.Mix(white, 0.26), tint
+	if tint == logoGold {
+		end, rest = logoWarm, logoWarm
+	}
 	if still {
-		return logoWarm
+		return rest
 	}
 	rem := now.UnixNano() % int64(logoBreathPeriod)
 	if rem < 0 {
@@ -44,7 +47,7 @@ func sidebarLogoColor(now time.Time, still bool) ui.Color {
 	}
 	phase := float64(rem) / float64(logoBreathPeriod)
 	t := float32(0.5 - 0.5*math.Cos(phase*2*math.Pi))
-	return logoGold.Mix(logoWarm, t)
+	return tint.Mix(end, t)
 }
 
 // suggestState is what a search may be after, as its query is typed.
@@ -169,11 +172,11 @@ func (a *app) searchField(c *ui.Context) {
 		hoverGlow := field.AnimateTo("hover-glow", b2f(hovered && !focused), ui.Animation{Duration: 240 * time.Millisecond})
 		focusVis := field.AnimateTo("focus-vis", b2f(focused), ui.Animation{Duration: 180 * time.Millisecond})
 
-		glowTint := logoGold.Mix(white, 0.35)
+		glowTint := p.accent.Mix(white, 0.2)
 		hoverBg := ui.RGBA(255, 255, 255, 0.09)
 		hoverBorder := glowTint.Alpha(0.18 + 0.22*breath)
 		if !p.dark {
-			glowTint = p.accent.Mix(logoWarm, 0.5)
+			glowTint = p.accent
 			hoverBg = ui.RGBA(255, 255, 255, 0.78)
 			hoverBorder = glowTint.Alpha(0.18 + 0.20*breath)
 		}
@@ -300,11 +303,16 @@ func (a *app) sidebarToggle(c *ui.Context) {
 		label = "收起侧栏"
 	}
 	still := c.Preferences().ReduceMotion
+	tint := a.settings.iconTint(c.Theme().Dark)
+	logo := iconLogo
+	if a.settings.ClassicIcon {
+		logo = iconClassicLogo
+	}
 	ui.Box(c.Key("sidebar-toggle")).Absolute().Left(sidebarLogoLeft).Top(sidebarPad).Size(sidebarLogoWidth, topBarHeight).Center().Children(func() {
 		b := roundButton(c, 14, a.pal.text, label)
 		b.Children(func() {
 			ui.Box(c).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Icon(iconLogo, r, sidebarLogoColor(p.Now(), still))
+				p.Icon(logo, r, sidebarLogoColor(p.Now(), still, tint))
 				if !still {
 					p.After(logoBreathStep)
 				}

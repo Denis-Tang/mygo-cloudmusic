@@ -129,7 +129,7 @@ func (a *app) actionPopover(c *ui.Context, anchor ui.Element, open *bool, items 
 // page keeps them dark.
 func (a *app) menuPalette() palette {
 	if a.npOpen {
-		return paletteFor(&ui.Theme{Dark: true})
+		return a.accentPalette(true)
 	}
 	return a.pal
 }

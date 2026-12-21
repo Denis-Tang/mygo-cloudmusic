@@ -315,13 +315,14 @@ func (a *app) fmPage(c *ui.Context) {
 	if auroraURL != "" {
 		auroraArt = a.art.get(netease.Sized(auroraURL, 600), true)
 	}
+	accent, _ := accentColors(a.settings.AccentColor, true)
 	switch {
 	case auroraURL == "":
-		a.fmAurora.setTarget(now, "", p.dark, fmAuroraDefaultPalette(p.dark), reduceMotion)
+		a.fmAurora.setTarget(now, "", p.dark, fmAuroraDefaultPalette(p.dark, accent), reduceMotion)
 	case auroraArt != nil:
-		a.fmAurora.setTarget(now, auroraURL, p.dark, fmAuroraPaletteFor(auroraArt, p.dark), reduceMotion)
+		a.fmAurora.setTarget(now, auroraURL, p.dark, fmAuroraPaletteFor(auroraArt, p.dark, accent), reduceMotion)
 	case !a.fmAurora.inited:
-		a.fmAurora.setTarget(now, "", p.dark, fmAuroraDefaultPalette(p.dark), reduceMotion)
+		a.fmAurora.setTarget(now, "", p.dark, fmAuroraDefaultPalette(p.dark, accent), reduceMotion)
 	}
 
 	stage := ui.Column(c.Key("fm-stage")).Grow(1).MinHeight(0)
@@ -444,23 +445,26 @@ func (a *app) fmCard(c *ui.Context, surface *fmStage) {
 		}
 	})
 	reduceMotion := c.Preferences().ReduceMotion
+	highlight, _ := accentColors(a.settings.AccentColor, true)
 	if reduceMotion && a.fmASCII.windVel != 0 && a.fmASCII.energy == 0 {
 		// windVel does not affect the rendered ASCII grid; clearing it during
 		// build avoids a redundant recompute if the route container fades in
 		// from opacity 0 on its first frame.
 		a.fmASCII.windVel = 0
 	}
+	fallback := fmDefaultPalette()
+	fallback.accent = toRGB3(highlight)
 	switch {
 	case coverURL == "":
-		a.fmASCII.setTarget(c.Now(), "", fmDefaultPalette(), nil, reduceMotion)
+		a.fmASCII.setTarget(c.Now(), "", fallback, nil, reduceMotion)
 	case art != nil:
-		var wash *coverWash
+		pal, wash := fallback, (*coverWash)(nil)
 		if !art.failed {
-			wash = art.wash
+			pal, wash = livingASCIIPaletteFor(art), art.wash
 		}
-		a.fmASCII.setTarget(c.Now(), coverURL, livingASCIIPaletteFor(art), wash, reduceMotion)
+		a.fmASCII.setTarget(c.Now(), coverURL, pal, wash, reduceMotion)
 	case !a.fmASCII.inited:
-		a.fmASCII.setTarget(c.Now(), "", fmDefaultPalette(), nil, reduceMotion)
+		a.fmASCII.setTarget(c.Now(), "", fallback, nil, reduceMotion)
 	}
 	card.Children(func() {
 		bg := ui.Box(c.Key("fm-ascii-bg")).Absolute().Top(0).Left(0).Right(0).Bottom(0).PassThrough()
@@ -496,8 +500,8 @@ func (a *app) fmCard(c *ui.Context, surface *fmStage) {
 				pillBg := white.Alpha(0.12)
 				pillBorder := white.Alpha(0.18)
 				if onHeart {
-					pillBg = ui.Oklch(0.64, 0.20, 355).Alpha(0.24)
-					pillBorder = ui.Hex("#FFB6C8").Alpha(0.34)
+					pillBg = highlight.Alpha(0.24)
+					pillBorder = highlight.Alpha(0.34)
 				}
 				// Liquid-glass translucent status pill.
 				ui.Row(c).AlignSelf(ui.Start).Padding(6, 14).Gap(8).Radius(radiusPill).
@@ -505,10 +509,10 @@ func (a *app) fmCard(c *ui.Context, surface *fmStage) {
 					switch {
 					case onHeart:
 						if playingRadio {
-							ui.Box(c).Size(7, 7).Radius(radiusPill).Background(ui.Hex("#FF8AA8")).
-								Shadow(0, 0, 8, 1, ui.Hex("#FF8AA8").Alpha(0.8))
+							ui.Box(c).Size(7, 7).Radius(radiusPill).Background(highlight).
+								Shadow(0, 0, 8, 1, highlight.Alpha(0.8))
 						}
-						ui.Icon(c, iconHeartFill).Size(13, 13).TextColor(ui.Hex("#FFB6C8"))
+						ui.Icon(c, iconHeartFill).Size(13, 13).TextColor(highlight)
 					case playingRadio:
 						ui.Box(c).Size(7, 7).Radius(radiusPill).Background(ui.Hex("#7CF7D4")).
 							Shadow(0, 0, 8, 1, ui.Hex("#7CF7D4").Alpha(0.75))
@@ -570,7 +574,7 @@ func (a *app) fmCard(c *ui.Context, surface *fmStage) {
 							a.trashFM()
 						}
 					}
-					a.likeButton(c.Key("like"), tr, 20, white)
+					a.likeButton(c.Key("like"), tr, 20, white, highlight)
 					play := ui.ButtonBase(c.Key("play")).Size(54, 54).Center().Radius(radiusPill).
 						Background(white).TextColor(a.pal.ink).
 						Shadow(0, 8, 22, -6, white.Alpha(0.35)).Label("播放/暂停")
@@ -629,7 +633,7 @@ type fmBackCoverKey struct{ id int64 }
 
 // drawFMVinylFallback renders a layered glossy vinyl record artwork when the
 // app has literally zero cached covers in memory (fresh logged-out state).
-func drawFMVinylFallback(p *ui.Painter, r ui.Rect) {
+func drawFMVinylFallback(p *ui.Painter, r ui.Rect, accent ui.Color) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
 	// Subtle dark studio sleeve background.
 	p.FillGradient(r, ui.LinearGradient{
@@ -659,13 +663,13 @@ func drawFMVinylFallback(p *ui.Painter, r ui.Rect) {
 		gr := r.W * frac
 		p.Stroke(ui.Rect{X: cx - gr, Y: cy - gr, W: gr * 2, H: gr * 2}, white.Alpha(0.07), gr, 1)
 	}
-	// Luminous rose-orchid center label.
+	// Luminous tinted center label.
 	labR := r.W * 0.175
 	p.FillGradient(ui.Rect{X: cx - labR, Y: cy - labR, W: labR * 2, H: labR * 2}, ui.LinearGradient{
 		Angle: 135,
 		Oklab: true,
-		From:  ui.Hex("#E85D82"),
-		To:    ui.Hex("#7E5BF6"),
+		From:  accent,
+		To:    accent.Mix(ui.Hex("#0F1016"), 0.32),
 	}, labR)
 	p.Stroke(ui.Rect{X: cx - labR, Y: cy - labR, W: labR * 2, H: labR * 2}, white.Alpha(0.24), labR, 1)
 }
@@ -674,7 +678,8 @@ func drawFMVinylFallback(p *ui.Painter, r ui.Rect) {
 // cover peeking out behind it with bilateral spring transitions and a cover halo.
 func (a *app) fmCovers(c *ui.Context, tr *netease.Track, art *artwork, previewPrimary, previewSecondary string, reduceMotion bool) {
 	const size = 228
-	halo := ui.Hex("#D46A84").Alpha(0.28)
+	accent, _ := accentColors(a.settings.AccentColor, true)
+	halo := accent.Alpha(0.28)
 	if art != nil && !art.failed {
 		halo = art.tint.Alpha(0.36)
 	}
@@ -722,7 +727,7 @@ func (a *app) fmCovers(c *ui.Context, tr *netease.Track, art *artwork, previewPr
 				return
 			}
 			front.Border(1, white.Alpha(0.16)).Center().Draw(func(p *ui.Painter, r ui.Rect) {
-				drawFMVinylFallback(p, r)
+				drawFMVinylFallback(p, r, accent)
 			}).Children(func() {
 				ui.Icon(c, iconRadio).Size(34, 34).TextColor(white.Alpha(0.95))
 			})
@@ -765,8 +770,7 @@ func (a *app) heartCard(c *ui.Context, p palette) {
 	subColor := p.muted
 	exitBg := ui.RGBA(40, 50, 72, 0.08)
 	exitFg := p.text
-	tagBg := ui.Oklch(0.64, 0.20, 355).Alpha(0.12)
-	tagFg := ui.Oklch(0.52, 0.21, 355)
+	tagBg := p.accent.Alpha(0.12)
 	if p.dark {
 		glassBg = ui.RGBA(255, 255, 255, 0.065)
 		glassBorder = ui.RGBA(255, 255, 255, 0.14)
@@ -775,16 +779,15 @@ func (a *app) heartCard(c *ui.Context, p palette) {
 		subColor = white.Alpha(0.72)
 		exitBg = white.Alpha(0.13)
 		exitFg = white
-		tagBg = ui.Oklch(0.66, 0.20, 355).Alpha(0.22)
-		tagFg = ui.Hex("#FFB6C8")
+		tagBg = p.accent.Alpha(0.22)
 	}
 
 	ui.Row(c.Key("heart-card")).Padding(20, 26).Gap(18).Radius(radiusPanel).AlignItems(ui.Center).
 		Background(glassBg).Border(1, glassBorder).Shadow(0, 12, 32, -16, glassShadow).Children(func() {
 		ui.Box(c).Size(52, 52).Radius(radiusCard).Center().Shrink(0).
-			LinearGradient(ui.LinearGradient{Angle: 135, Oklab: true, From: ui.Oklch(0.72, 0.18, 12), To: ui.Oklch(0.56, 0.23, 348)}).
-			Shadow(0, 8, 22, -4, ui.Oklch(0.62, 0.22, 355).Alpha(0.45)).
-			TextColor(white).Children(func() { ui.Icon(c, iconHeartFill).Size(24, 24) })
+			LinearGradient(ui.LinearGradient{Angle: 135, Oklab: true, From: p.accent, To: p.accent.Mix(p.bg, 0.10)}).
+			Shadow(0, 8, 22, -4, p.accent.Alpha(0.45)).
+			TextColor(p.onAccent).Children(func() { ui.Icon(c, iconHeartFill).Size(24, 24) })
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(5).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "心动模式").FontSize(17).FontWeight(700).TextColor(titleColor)
@@ -792,7 +795,7 @@ func (a *app) heartCard(c *ui.Context, p palette) {
 				if on {
 					tagText = "正在收听"
 				}
-				ui.Text(c, tagText).FontSize(12).FontWeight(600).TextColor(tagFg).
+				ui.Text(c, tagText).FontSize(12).FontWeight(600).TextColor(p.accent).
 					Padding(2, 8).Radius(radiusPill).Background(tagBg).SingleLine()
 			})
 			ui.Text(c, "从你喜欢的歌曲出发，交替推荐红心歌单与同风格好歌").

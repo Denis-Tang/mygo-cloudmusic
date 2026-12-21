@@ -655,6 +655,8 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 	fgSoft = bar.AnimateColor("soft", fgSoft, ui.Snappy)
 	dim = bar.AnimateColor("dim", dim, ui.Snappy)
 	badge = bar.AnimateColor("badge", badge, ui.Snappy)
+	likeTint, _ := accentColors(a.settings.AccentColor, tone.luma < npLightThreshold)
+	likeTint = bar.AnimateColor("like-accent", likeTint, ui.Snappy)
 	scrubTrack = bar.AnimateColor("scrub-track", scrubTrack, ui.Snappy)
 	scrubFill = bar.AnimateColor("cover-accent", scrubFill, ui.Snappy)
 	bar.Children(func() {
@@ -666,7 +668,7 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 				if iconButton(c.Key("np-info-toggle"), iconDown, 18, fgSoft, "收起正在播放").Clicked() {
 					a.nowPlaying = false
 				}
-				a.likeButton(c.Key("like"), tr, 20, fgSoft)
+				a.likeButton(c.Key("like"), tr, 20, fgSoft, likeTint)
 				qualityBadge(c, pl.Stream(), badge)
 			})
 			// The playing and the going, in the middle, where they stay

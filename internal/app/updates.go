@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
+	"github.com/egoist/mygo/plugins/updater/cloudmusic"
 )
 
 // The update plugin's check and preferences, which tests swap: they don't
@@ -43,7 +43,10 @@ const (
 // and then every hour, and offers it in an update window of native UI, in
 // Chinese. It must run before App.Run.
 func (a *app) useUpdater() {
-	mygo.Use(native.New(updater.Options{Language: "zh-Hans"}))
+	mygo.Use(updatefront.New(updater.Options{
+		Language: "zh-Hans",
+		Strings:  map[string]updater.Strings{"zh-Hans": updateCopy},
+	}, a.openUpdateWindow))
 	a.updates = true
 	// A check or an answer in the update window changes what the settings
 	// show.

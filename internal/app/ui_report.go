@@ -12,14 +12,13 @@ import (
 
 // Festive New Year color palette for the pre-Spring-Festival annual report.
 var (
-	reportCrimson = ui.Hex("#B8232E")
-	reportAmber   = ui.Hex("#F2B866")
-	reportGold    = ui.Hex("#FFE2A8")
-	reportInk     = ui.RGB(255, 248, 240)
-	reportMuted   = ui.RGBA(255, 236, 218, 0.72)
-	reportFaint   = ui.RGBA(255, 236, 218, 0.45)
-	reportCardBG  = ui.RGBA(255, 244, 232, 0.08)
-	reportCardEd  = ui.RGBA(255, 224, 178, 0.18)
+	reportAmber  = ui.Hex("#F2B866")
+	reportGold   = ui.Hex("#FFE2A8")
+	reportInk    = ui.RGB(255, 248, 240)
+	reportMuted  = ui.RGBA(255, 236, 218, 0.72)
+	reportFaint  = ui.RGBA(255, 236, 218, 0.45)
+	reportCardBG = ui.RGBA(255, 244, 232, 0.08)
+	reportCardEd = ui.RGBA(255, 224, 178, 0.18)
 )
 
 // homeCampaignBanner draws a restrained, dismissible festive entry banner at
@@ -29,18 +28,20 @@ func (a *app) homeCampaignBanner(c *ui.Context) {
 	if !show || camp == nil {
 		return
 	}
+	accent, _ := accentColors(a.settings.AccentColor, true)
+	base := ui.Hex("#161416")
 	card := ui.Box(c.Key("annual-campaign-banner")).Margin(0, 0, 18, 0).Radius(radiusCard).Clip().
 		Border(1, ui.RGBA(242, 184, 102, 0.35)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.FillGradient(r, ui.LinearGradient{
 				Angle: 125,
 				Stops: []ui.GradientStop{
-					{At: 0, Color: ui.Hex("#2C1016")},
-					{At: 0.65, Color: ui.Hex("#4A141E")},
-					{At: 1, Color: ui.Hex("#2F1612")},
+					{At: 0, Color: base.Mix(accent, 0.10)},
+					{At: 0.65, Color: base.Mix(accent, 0.22)},
+					{At: 1, Color: base.Mix(reportAmber, 0.08)},
 				},
 			}, radiusCard)
-			softGlowOrb(p, r.X+r.W*0.86, r.Y+r.H*0.35, r.H*0.7, ui.RGBA(230, 68, 72, 0.35))
+			softGlowOrb(p, r.X+r.W*0.86, r.Y+r.H*0.35, r.H*0.7, accent.Alpha(0.35))
 			softGlowOrb(p, r.X+r.W*0.16, r.Y+r.H*0.95, r.H*0.55, ui.RGBA(242, 184, 102, 0.20))
 		})
 	card.Children(func() {
@@ -99,12 +100,13 @@ func (a *app) sidebarCampaignItem(c *ui.Context) {
 	b := ui.ButtonBase(c.Key("sidebar-annual-report")).Label(camp.Title).
 		Width(a.sidebarRowWidth()).Height(42).Margin(4, 0, 0, 0).PaddingX(12).Gap(11).Radius(radiusRow).
 		AlignItems(ui.Center).Justify(ui.Start).Shrink(0).FocusRing(false)
-	bg := ui.RGBA(184, 35, 46, 0.14)
+	accent := a.pal.accent
+	bg := accent.Alpha(0.14)
 	if b.Hovered() {
-		bg = ui.RGBA(184, 35, 46, 0.24)
+		bg = accent.Alpha(0.24)
 	}
 	b.Background(b.AnimateColor("bg", bg, hoverFade)).Border(1, ui.RGBA(242, 184, 102, 0.28)).Children(func() {
-		ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportCrimson)
+		ui.Icon(c, iconSparkle).Size(20, 20).TextColor(accent)
 		ui.Text(c, camp.Title).FontSize(sideFont(13)).FontWeight(600).TextColor(a.pal.text).Grow(1).Shrink(1).MinWidth(0).SingleLine()
 	})
 	if b.Clicked() {

@@ -431,6 +431,11 @@ func (a *app) biliPlaylistRow(c *ui.Context, pl *biliPlaylist, i, count int, gro
 		pb = p.hover
 	}
 	b.Background(b.AnimateColor("bg", pb, ui.Animation{Duration: 120 * time.Millisecond}))
+	ink := p.text
+	if selected {
+		ink = p.accent
+	}
+	b.TextColor(b.AnimateColor("ink", ink, hoverFade))
 	cover := pl.Cover
 	if cover == "" && len(pl.Items) > 0 {
 		cover = pl.Items[0].Track.Album.PicURL

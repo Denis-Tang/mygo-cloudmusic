@@ -237,17 +237,16 @@ func TestSidebarTopAlignmentAndSourceSwitch(t *testing.T) {
 	}
 }
 
-// The sidebar logo breathes smoothly between the original gold and warm
-// amber-gold, and rests on warm amber-gold when motion is reduced.
+// The logo previously lost its gold-to-amber breath; reduced motion rests at amber.
 func TestSidebarLogoBreathColor(t *testing.T) {
 	base := time.Unix(0, 0)
-	if got := sidebarLogoColor(base, false); got != logoGold {
+	if got := sidebarLogoColor(base, false, logoGold); got != logoGold {
 		t.Errorf("phase 0 color = %+v, want %+v", got, logoGold)
 	}
-	if got := sidebarLogoColor(base.Add(logoBreathPeriod/2), false); got != logoWarm {
+	if got := sidebarLogoColor(base.Add(logoBreathPeriod/2), false, logoGold); got != logoWarm {
 		t.Errorf("half-period color = %+v, want %+v", got, logoWarm)
 	}
-	if got := sidebarLogoColor(base, true); got != logoWarm {
+	if got := sidebarLogoColor(base, true, logoGold); got != logoWarm {
 		t.Errorf("reduced-motion color = %+v, want %+v", got, logoWarm)
 	}
 }

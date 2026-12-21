@@ -198,13 +198,14 @@ func mixAuroraPalette(a, b fmAuroraPalette, t float32) fmAuroraPalette {
 
 // fmAuroraDefaultPalette is the signature Gemini Neural Expressive ambient
 // aurora palette for idle Private FM in dark or light mode.
-func fmAuroraDefaultPalette(dark bool) fmAuroraPalette {
+func fmAuroraDefaultPalette(dark bool, accent ui.Color) fmAuroraPalette {
+	tint := toRGB3(accent)
 	if dark {
 		return fmAuroraPalette{
 			base: rgb3{0.074, 0.078, 0.112},
 			orbA: rgb3{0.25, 0.48, 0.98},
 			orbB: rgb3{0.58, 0.34, 0.94},
-			orbC: rgb3{0.88, 0.42, 0.62},
+			orbC: tint,
 			rimA: rgb3{0.44, 0.84, 0.98},
 			rimB: rgb3{0.84, 0.54, 0.96},
 		}
@@ -213,7 +214,7 @@ func fmAuroraDefaultPalette(dark bool) fmAuroraPalette {
 		base: rgb3{0.976, 0.980, 0.994},
 		orbA: rgb3{0.46, 0.66, 0.98},
 		orbB: rgb3{0.68, 0.52, 0.96},
-		orbC: rgb3{0.94, 0.58, 0.72},
+		orbC: tint,
 		rimA: rgb3{0.46, 0.78, 0.96},
 		rimB: rgb3{0.78, 0.56, 0.96},
 	}
@@ -222,9 +223,9 @@ func fmAuroraDefaultPalette(dark bool) fmAuroraPalette {
 // fmAuroraPaletteFor derives a refined iridescent full-pane aurora palette
 // from an album cover's dominant color and optional blurred wash, harmonizing
 // cover character with tasteful Gemini-inspired prismatic highlights.
-func fmAuroraPaletteFor(art *artwork, dark bool) fmAuroraPalette {
+func fmAuroraPaletteFor(art *artwork, dark bool, accent ui.Color) fmAuroraPalette {
 	if art == nil || art.failed {
-		return fmAuroraDefaultPalette(dark)
+		return fmAuroraDefaultPalette(dark, accent)
 	}
 	pal := fmAuroraPaletteFromTint(art.tint, dark)
 	if art.wash != nil {
@@ -389,7 +390,8 @@ func (s *fmAuroraState) advanceFade(now time.Time, reduceMotion bool) bool {
 // decelerating inertia, or an in-flight song color fade).
 func (s *fmAuroraState) step(now time.Time, active, frozen, reduceMotion bool, targetEnergy float32) bool {
 	if !s.inited {
-		s.setTarget(now, "", true, fmAuroraDefaultPalette(true), reduceMotion)
+		accent, _ := accentColors(defaultAccentID, true)
+		s.setTarget(now, "", true, fmAuroraDefaultPalette(true, accent), reduceMotion)
 	}
 	if frozen {
 		s.lastTick = now

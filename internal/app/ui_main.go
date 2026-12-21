@@ -96,16 +96,22 @@ func (a *app) view(c *ui.Context) {
 
 func (a *app) viewBody(c *ui.Context) {
 	t := *c.Theme()
-	a.pal = paletteFor(&t)
+	a.pal = a.accentPalette(t.Dark)
 	p := a.pal
 	if a.win != nil && t.Dark != a.frameDark {
 		a.frameDark = t.Dark
 		// The frame around the window follows the appearance at once,
 		// drawn again (Windows).
 		repaintFrame(a.win.NativeHandle())
+		if a.settings.IconColor != "" {
+			a.win.Update(a.applyAppIcon)
+		}
 	}
 	t.Accent, t.AccentText = p.accent, p.onAccent
-	t.Selection = p.accent.Alpha(0.3)
+	t.AccentHover = p.accent.Mix(white, 0.12)
+	t.AccentPressed = p.accentPressed()
+	t.Focus = p.accent.Alpha(0.60)
+	t.Selection = p.accent.Alpha(0.30)
 	t.Text, t.TextMuted = p.text, p.faint
 	t.FontSize = 16
 	c.SetTheme(&t)
@@ -438,13 +444,15 @@ func (a *app) navItemBadge(c *ui.Context, icon *ui.SVG, label string, r route, c
 		bg = p.hover
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-	color := p.muted
+	tint, ink := p.muted, p.muted
 	if selected {
-		color = p.accent
+		tint, ink = p.accent, p.accentLabel()
 	}
-	ink := b.AnimateColor("ink", color, ui.Animation{Duration: 120 * time.Millisecond})
+	fade := ui.Animation{Duration: 120 * time.Millisecond}
+	tint = b.AnimateColor("tint", tint, fade)
+	ink = b.AnimateColor("ink", ink, fade)
 	b.Children(func() {
-		ui.Icon(c, icon).Size(21, 21).TextColor(ink)
+		ui.Icon(c, icon).Size(21, 21).TextColor(tint)
 		// The words take what the row has left, rather than just the width
 		// they measure: at some display scales the letters drawn are a
 		// little wider than measured, and the last would be cut.

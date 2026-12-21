@@ -324,7 +324,7 @@ func (a *app) coverFill(c *ui.Context, url string, px int, radius float32) {
 // opening it.
 func (a *app) coverPlayButton(c *ui.Context, shown bool, play func()) {
 	b := ui.ButtonBase(c.Key("play")).Absolute().Bottom(10).Right(10).Size(38, 38).Radius(radiusPill).Center().
-		Background(a.pal.accent).TextColor(ui.RGB(255, 255, 255)).Label("播放").FocusRing(false).
+		Background(a.pal.accent).TextColor(a.pal.onAccent).Label("播放").FocusRing(false).
 		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.3))
 	pose := ui.Pose{Fade: 1, Scale: 0.8, Y: 6}
 	if shown || b.Hovered() {
@@ -572,7 +572,7 @@ func (a *app) trackRow(c *ui.Context, tracks []netease.Track, i int, covers, wid
 		if tr.ID > 0 {
 			ui.Box(c).Size(32, 32).Center().Children(func() {
 				if a.liked[tr.ID] || hovered {
-					a.likeButton(c.Key("like"), tr, 18, p.faint).Transition(ui.ElementTransition{
+					a.likeButton(c.Key("like"), tr, 18, p.faint, p.accent).Transition(ui.ElementTransition{
 						Duration: 140 * time.Millisecond,
 						Colors:   true,
 						Enter:    &ui.Motion{Scale: 0.85},

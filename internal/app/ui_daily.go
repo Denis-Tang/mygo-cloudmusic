@@ -442,10 +442,11 @@ func (a *app) dailyStack(c *ui.Context, songs []netease.Track, fanned bool, out 
 		}
 		// The record, behind its sleeve.
 		mid := float32(sleeveLeft + sleeveSize/2)
+		accent := a.pal.accent
 		ui.Box(c.Key("record")).Absolute().Left(mid+recordOut(out)-recordSize/2).Top((sleeveSize-recordSize)/2).
 			Size(recordSize, recordSize).Radius(recordSize/2).Shadow(0, 8, 20, -4, ui.RGBA(0, 0, 0, 0.5)).
 			Draw(func(p *ui.Painter, r ui.Rect) {
-				drawRecord(p, r, bitmap(a.art.get(netease.Sized(songs[0].Album.PicURL, 240), false)), float32(a.dailySpin.angle))
+				drawRecord(p, r, bitmap(a.art.get(netease.Sized(songs[0].Album.PicURL, 240), false)), float32(a.dailySpin.angle), accent)
 			})
 		// The sleeve.
 		sleeve := ui.Box(c.Key("sleeve")).Absolute().Left(sleeveLeft).Top(0).Size(sleeveSize, sleeveSize).Radius(radiusCard).
@@ -466,7 +467,7 @@ func (a *app) dailyStack(c *ui.Context, songs []netease.Track, fanned bool, out 
 // drawRecord paints a vinyl record in r, its label the cover bmp, turned
 // to angle: grooves catching the light, which stays where it is as the
 // record turns, round a label that turns with it.
-func drawRecord(p *ui.Painter, r ui.Rect, bmp *ui.Bitmap, angle float32) {
+func drawRecord(p *ui.Painter, r ui.Rect, bmp *ui.Bitmap, angle float32, accent ui.Color) {
 	d := r.W
 	cx, cy := r.X+d/2, r.Y+d/2
 	p.Fill(r, ui.Hex("#0e0e10"), d/2)
@@ -487,7 +488,7 @@ func drawRecord(p *ui.Painter, r ui.Rect, bmp *ui.Bitmap, angle float32) {
 	// The label, turning: clipped still, its cover turning inside.
 	lr := d * 0.18
 	label := ui.Rect{X: cx - lr, Y: cy - lr, W: 2 * lr, H: 2 * lr}
-	p.Fill(label, ui.Hex("#d8262d"), lr)
+	p.Fill(label, accent, lr)
 	if bmp != nil {
 		p.Clip(label, lr, func() {
 			p.Transform(ui.Rotation(angle), cx, cy, func() { p.Image(bmp, label, ui.Cover) })
