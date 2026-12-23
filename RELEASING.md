@@ -7,6 +7,8 @@
    ```
 
 2. Bump `version` in `mygo.json`, and add a `## 0.1.8` section at the top of `CHANGELOG.md` saying, in Chinese, what changed for people using the app since the last release (`git log v0.1.7..HEAD`, after the pull). Commit both in a commit titled just the version, e.g. `0.1.8`. MyGo's updater shows that section in the app's update window, and the release page takes it as its notes; `mygo build` fails without one.
+   公告第一段从 `internal/announcement/announcement.go` 选一句完整的友好开场，空一行后写更新内容。先说这次变化对听歌的人有什么帮助，别催促、责备或制造焦虑。需要新开场时，先审读再加入可选句。用 `go test ./internal/announcement -count=1` 检查；发布工作流会在创建草稿前核对实际提取的公告。门禁能验证开场和明确的禁用措辞，正文的语气仍需人工通读。
+
 3. Push main first, and tag only once that push has gone through. Pushing both at once still pushes the tag when main is rejected, and the tag starts a release build of a commit that isn't on main:
 
    ```bash
