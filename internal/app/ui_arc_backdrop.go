@@ -123,7 +123,6 @@ func (a *app) attachArcBackdrop(host ui.Element, c *ui.Context) {
 	if a.settings.topEdgeStyle() == topEdgeIslands {
 		retreatFloor = 0.42
 	}
-	scrollFade := 1.0 - (1.0-retreatFloor)*arcSmoothstep(60, 260, float64(a.scrollY))
 
 	_, winH := c.Size()
 	h := max(460, min(winH*0.62, 540))
@@ -146,6 +145,7 @@ func (a *app) attachArcBackdrop(host ui.Element, c *ui.Context) {
 				prog = 1
 			}
 		}
+		scrollFade := 1.0 - (1.0-retreatFloor)*arcSmoothstep(60, 260, float64(a.scrollY))
 		alpha := prog * scrollFade
 		if alpha <= 0.002 {
 			return

@@ -595,6 +595,7 @@ func (a *app) submitBiliCollect() {
 		return
 	}
 	id := pl.ID
+	profile := a.profile
 	d.busy = true
 	a.toast = "正在收藏到网易云…"
 	go func() {
@@ -612,6 +613,10 @@ func (a *app) submitBiliCollect() {
 				// the listener keeps what they collected.
 				a.collectBiliHere(a.biliPlaylist(id), "网易云收藏失败")
 				return
+			}
+			if made != nil && a.profile == profile {
+				made.TrackCount = len(ids)
+				a.insertMinePlaylist(*made)
 			}
 			if kept := a.keepBiliPlaylist(a.biliPlaylist(id)); kept != nil {
 				kept.Cloud = made.ID
