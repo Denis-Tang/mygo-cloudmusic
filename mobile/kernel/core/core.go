@@ -101,7 +101,7 @@ var methods = map[string]func(request) (any, error){
 	"qrStart":   qrStart,
 	"qrCheck":   qrCheck,
 	"account":   func(request) (any, error) { return account() },
-	"logout":    func(request) (any, error) { netease.Logout(); return true, nil },
+	"logout":    logout,
 	"daily":     daily,
 	"recommend": func(request) (any, error) { return playlists(netease.RecommendedPlaylists()) },
 	"featured":  func(a request) (any, error) { return playlists(netease.FeaturedPlaylists(max(a.Limit, 12))) },
@@ -281,4 +281,14 @@ func stream(a request) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"url": s.URL, "size": s.Size, "type": s.Type, "level": s.Level, "gain": s.Gain, "peak": s.Peak}, nil
+}
+
+// logout forgets the kept login before telling NetEase, which may take long
+// or fail: an app closed meanwhile must not come back signed in.
+func logout(request) (any, error) {
+	if err := mygo.Secrets.Clear(); err != nil {
+		return nil, err
+	}
+	netease.Logout()
+	return true, mygo.Secrets.Clear()
 }

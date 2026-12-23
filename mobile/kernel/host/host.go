@@ -110,3 +110,16 @@ func (s secrets) Delete(name string) error {
 	}
 	return os.Remove(path)
 }
+
+// Clear removes every value kept.
+func (secrets) Clear() error {
+	mu.Lock()
+	defer mu.Unlock()
+	paths, err := filepath.Glob(filepath.Join(dir, "secret-*"))
+	for _, p := range paths {
+		if e := os.Remove(p); e != nil && !errors.Is(e, os.ErrNotExist) {
+			err = e
+		}
+	}
+	return err
+}

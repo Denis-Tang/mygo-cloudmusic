@@ -46,6 +46,13 @@ func TestLoginIsSealed(t *testing.T) {
 			t.Fatalf("opened a file cut to %d bytes", n)
 		}
 	}
+	// Signing out leaves nothing kept.
+	if err := mygo.Secrets.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "secret-*")); len(left) != 0 {
+		t.Fatalf("still kept: %v", left)
+	}
 	// A damaged login starts the app signed out.
 	if err := os.WriteFile(filepath.Join(dir, "secret-netease-session"), []byte("damaged"), 0o600); err != nil {
 		t.Fatal(err)

@@ -19,14 +19,17 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -47,8 +50,15 @@ class PlaybackService : MediaSessionService() {
         var level = "exhigh"
         private var cache: SimpleCache? = null
 
+        /** Songs kept at a quality an account decides are another account's: they go as it changes. */
+        fun forgetLossless() {
+            Streams.forget()
+            cache?.let { c -> c.keys.filter { it.contains(Regex("level=(lossless|hires|jymaster)")) }.forEach(c::removeResource) }
+        }
+
         fun item(t: JSONObject): MediaItem {
             val id = t.getLong("id")
+            t.put("id", id)
             val cover = t.optString("cover")
             return MediaItem.Builder()
                 .setMediaId(id.toString())
@@ -92,15 +102,28 @@ class PlaybackService : MediaSessionService() {
         val resolving = ResolvingDataSource.Factory(
             DefaultHttpDataSource.Factory().setConnectTimeoutMs(8000).setReadTimeoutMs(15000)
         ) { spec ->
-            val id = spec.uri.lastPathSegment!!.toLong()
-            spec.withUri(Uri.parse(Streams.resolve(id, spec.uri.getQueryParameter("level") ?: "exhigh")))
+            val key = spec.uri.toString()
+            val got = Streams.resolve(songOf(spec.uri), levelOf(spec.uri))
+            val kept = ContentMetadata.getContentLength(songs.getContentMetadata(key))
+            if (kept > 0 && got.size > 0 && kept != got.size) {
+                // Another file than the one half kept: they must not be joined.
+                songs.removeResource(key)
+                if (spec.position > 0) throw UnavailableException("歌曲文件有更新，请再点一次播放")
+            }
+            spec.withUri(Uri.parse(got.url))
         }
         val source = CacheDataSource.Factory().setCache(songs).setUpstreamDataSourceFactory(resolving)
             .setCacheKeyFactory { it.uri.toString() }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val policy = object : DefaultLoadErrorHandlingPolicy() {
-            override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-                if (unavailable(info.exception) != null) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+            override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                if (unavailable(info.exception) != null) return C.TIME_UNSET
+                val code = causes(info.exception).filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                val uri = info.loadEventInfo.dataSpec.uri
+                // An address that no longer serves: the next try gets a new one.
+                if (code in 400..499 && uri.scheme == "ncm") Streams.drop(songOf(uri), levelOf(uri))
+                return super.getRetryDelayMsFor(info)
+            }
         }
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
@@ -154,11 +177,40 @@ class PlaybackService : MediaSessionService() {
     fun use(to: String) {
         if (to == level) return
         level = to
-        val at = player.currentMediaItemIndex
-        val items = (0 until player.mediaItemCount).map { item(player.getMediaItemAt(it).localConfiguration!!.tag as JSONObject) }
-        if (at + 1 < items.size) player.replaceMediaItems(at + 1, items.size, items.subList(at + 1, items.size))
-        if (at > 0) player.replaceMediaItems(0, at, items.subList(0, at))
+        freshen()
         save()
+    }
+
+    /** Set while the song that plays is at a quality no longer chosen: it follows once left. */
+    private var stale = false
+
+    private fun freshen() {
+        val at = player.currentMediaItemIndex
+        val old = (0 until player.mediaItemCount).filter { levelOf(player.getMediaItemAt(it).localConfiguration!!.uri) != level }
+        stale = at in old
+        val order = shuffled()
+        for (range in listOf(at + 1 until player.mediaItemCount, 0 until at)) {
+            if (old.none { it in range }) continue
+            player.replaceMediaItems(range.first, range.last + 1, range.map { item(player.getMediaItemAt(it).localConfiguration!!.tag as JSONObject) })
+        }
+        if (order.size == player.mediaItemCount) player.setShuffleOrder(DefaultShuffleOrder(order, System.nanoTime()))
+    }
+
+    /** The order songs play in when shuffled. */
+    private fun shuffled(): IntArray {
+        val t = player.currentTimeline
+        if (t.isEmpty) return IntArray(0)
+        return generateSequence(t.getFirstWindowIndex(true)) { i ->
+            t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
+        }.toList().toIntArray()
+    }
+
+    /** Shuffles with the song at [first] leading, so that every other one is still to come. */
+    fun shuffleFrom(first: Int) {
+        val n = player.mediaItemCount
+        if (first !in 0 until n) return
+        val order = listOf(first) + (0 until n).filter { it != first }.shuffled()
+        player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
     }
 
     fun asked(pick: Boolean) {
@@ -168,15 +220,26 @@ class PlaybackService : MediaSessionService() {
         lastError = null
     }
 
-    private fun unavailable(e: Throwable?): UnavailableException? =
-        generateSequence(e) { it.cause }.take(8).filterIsInstance<UnavailableException>().firstOrNull()
+    private fun causes(e: Throwable?) = generateSequence(e) { it.cause }.take(8)
+    private fun unavailable(e: Throwable?) = causes(e).filterIsInstance<UnavailableException>().firstOrNull()
+    private fun songOf(uri: Uri) = uri.lastPathSegment!!.toLong()
+    private fun levelOf(uri: Uri) = uri.getQueryParameter("level") ?: "exhigh"
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             Log.i("MyGoPerf", "track song=${item?.mediaId} index=${player.currentMediaItemIndex} reason=$reason")
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) picked = false
+            if (stale) main.post { freshen() }
             save()
         }
+
+        // Paused, nothing else would keep these before the system ends the app.
+        override fun onPositionDiscontinuity(from: Player.PositionInfo, to: Player.PositionInfo, reason: Int) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK && !player.isPlaying) save()
+        }
+
+        override fun onShuffleModeEnabledChanged(on: Boolean) = save()
+        override fun onRepeatModeChanged(mode: Int) = save()
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
@@ -231,9 +294,13 @@ class PlaybackService : MediaSessionService() {
             val o = JSONObject(state.readText())
             level = o.optString("level", level)
             val tracks = o.getJSONArray("tracks")
-            val items = (0 until tracks.length()).map { item(tracks.getJSONObject(it)) }
-            if (items.isEmpty()) return
-            player.setMediaItems(items, o.getInt("index").coerceIn(items.indices), o.getLong("position").coerceAtLeast(0))
+            // A song that cannot be read is left out, and the rest come back.
+            val good = (0 until tracks.length()).mapNotNull { i -> runCatching { i to item(tracks.getJSONObject(i)) }.getOrNull() }
+            if (good.isEmpty()) return
+            val index = o.optInt("index")
+            val at = good.indexOfFirst { it.first >= index }.coerceAtLeast(0)
+            player.setMediaItems(good.map { it.second }, at, if (good[at].first == index) o.optLong("position").coerceAtLeast(0) else 0)
+            shuffleFrom(at)
             player.shuffleModeEnabled = o.optBoolean("shuffle")
             player.repeatMode = o.optInt("repeat").coerceIn(0, 2)
         } catch (e: Exception) {
@@ -245,7 +312,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(info: MediaSession.ControllerInfo) = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!player.isPlaying) stopSelf()
+        // Buffering between songs is playing too.
+        if (!player.playWhenReady || player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) stopSelf()
     }
 
     override fun onDestroy() {

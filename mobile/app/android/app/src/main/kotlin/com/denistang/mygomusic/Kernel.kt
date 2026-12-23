@@ -53,12 +53,18 @@ object Kernel {
             } catch (e: Exception) {
                 // The keystore's key is gone, as after a restore: sign in again.
                 android.util.Log.w("MyGo", "login key unreadable, making a new one: ${e.javaClass.simpleName}")
+                runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("mygo-login") }
             }
         }
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, wrappingKey())
-        prefs.edit().putString("key", Base64.encodeToString(c.iv + c.doFinal(key), Base64.NO_WRAP)).commit()
+        try {
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, wrappingKey())
+            prefs.edit().putString("key", Base64.encodeToString(c.iv + c.doFinal(key), Base64.NO_WRAP)).commit()
+        } catch (e: Exception) {
+            // Music plays without a keystore: only the login lasts no longer than this run.
+            android.util.Log.w("MyGo", "login key not kept: ${e.javaClass.simpleName}")
+        }
         return key
     }
 
@@ -81,25 +87,28 @@ class UnavailableException(message: String) : IOException(message)
 
 /** Where songs stream from. Addresses expire, so they are asked for as a song opens. */
 object Streams {
-    private class Found(val url: String, val at: Long)
+    class Found(val url: String, val size: Long, val at: Long)
 
     private val found = HashMap<String, Found>()
 
-    fun resolve(id: Long, level: String): String {
+    fun resolve(id: Long, level: String): Found {
         val key = "$id/$level"
         val now = android.os.SystemClock.elapsedRealtime()
-        synchronized(found) { found[key]?.takeIf { now - it.at < 10 * 60_000 }?.let { return it.url } }
+        synchronized(found) { found[key]?.takeIf { now - it.at < 10 * 60_000 }?.let { return it } }
         val r = JSONObject(Kernel.call("stream", JSONObject().put("id", id).put("level", level).toString()))
         val error = r.optString("error")
         if (error.isNotEmpty()) throw if (r.optBoolean("unavailable")) UnavailableException(error) else IOException(error)
-        val url = r.getJSONObject("ok").getString("url")
+        val got = r.getJSONObject("ok").let { Found(it.getString("url"), it.optLong("size"), now) }
         android.util.Log.i("MyGoPerf", "address song=$id ms=${android.os.SystemClock.elapsedRealtime() - now}")
         synchronized(found) {
             if (found.size > 200) found.clear()
-            found[key] = Found(url, now)
+            found[key] = got
         }
-        return url
+        return got
     }
+
+    /** Asks again for an address that was turned down. */
+    fun drop(id: Long, level: String) = synchronized(found) { found.remove("$id/$level") }
 
     fun forget() = synchronized(found) { found.clear() }
 }

@@ -122,6 +122,26 @@ void main() {
     expect(calls.last.arguments, 'lossless');
   });
 
+  // A slow drag that stops half way leaves the page open or closed, never
+  // between: the bar once went from under the finger as the page showed.
+  testWidgets('playing page follows a slow drag', (t) async {
+    await start(t, const Size(390, 844));
+    await t.tap(label('播放每日推荐'));
+    await t.pumpAndSettle();
+    for (final (steps, opens) in [(4, false), (20, true)]) {
+      final g = await t.startGesture(t.getCenter(label('正在播放：歌1，歌手1')));
+      for (var i = 0; i < steps; i++) {
+        await g.moveBy(const Offset(0, -25));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      await t.pump(const Duration(seconds: 1));
+      await g.up();
+      await t.pumpAndSettle();
+      expect(find.byType(NowPlaying), opens ? findsOneWidget : findsNothing);
+      if (opens) expect(t.getTopLeft(find.byType(NowPlaying)), Offset.zero);
+    }
+  });
+
   // The playing page opens from the bar, and closes by a drag down and by back.
   testWidgets('playing page opens and closes', (t) async {
     await start(t, const Size(390, 844));

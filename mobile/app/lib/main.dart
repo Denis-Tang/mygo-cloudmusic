@@ -81,6 +81,10 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
   final _built = {0};
   bool _wantOpen = false, _wantFold = false, _sidebar = true;
 
+  /// Set while a finger lifts the bar into the page: the bar stays below, as
+  /// the drag is its own.
+  bool _lifting = false;
+
   /// A phone on its side has no height to spare: its tabs rest folded.
   bool _low = false;
   Rect? _coverTo;
@@ -97,6 +101,12 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     if (_wantOpen != on) setState(() => _wantOpen = on);
     final s = MediaQuery.disableAnimationsOf(context) ? spring(200, 0) : playingSpring;
     _open.springTo(on ? 1 : 0, s, velocity: velocity == 0 ? null : velocity);
+  }
+
+  void _drop(double v) {
+    if (!_lifting) return;
+    setState(() => _lifting = false);
+    _setOpen(v.abs() > 0.7 ? v > 0 : _open.value > 0.28, v);
   }
 
   void _setFold(bool on) {
@@ -341,7 +351,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     return Stack(
       children: [
         if (!wide) Positioned.fromRect(rect: tabs.shift(Offset(0, open * 140)), child: _glass(look, tabs.height / 2.3, _tabRow(look, f, tabs.width))),
-        if (has && !showing) Positioned.fromRect(rect: mini, child: _glass(look, mini.height / 2.6, _miniRow(look, true))),
+        if (has && (!showing || _lifting)) Positioned.fromRect(key: const ValueKey('bar'), rect: mini, child: _glass(look, mini.height / 2.6, _miniRow(look, true))),
         if (showing) ...[
           Positioned.fill(
             child: IgnorePointer(child: ColoredBox(color: Color.fromRGBO(0, 0, 0, 0.35 * open))),
@@ -409,7 +419,9 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onVerticalDragUpdate: !live ? null : (d) => _open.value = (_open.value - d.delta.dy / MediaQuery.sizeOf(context).height).clamp(0.0, 1.0),
-      onVerticalDragEnd: !live ? null : (d) => _setOpen((d.primaryVelocity ?? 0) < 0),
+      onVerticalDragStart: !live ? null : (_) => _lifting = true,
+      onVerticalDragCancel: !live ? null : () => _drop(0),
+      onVerticalDragEnd: !live ? null : (d) => _drop(-(d.primaryVelocity ?? 0) / MediaQuery.sizeOf(context).height),
       child: LayoutBuilder(
         builder: (_, box) => Row(
           children: [

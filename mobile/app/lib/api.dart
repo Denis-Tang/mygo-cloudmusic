@@ -208,11 +208,19 @@ class PlayerState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _do(String method, [Object? args]) => _channel.invokeMethod(method, args);
+  Future<void> _do(String method, [Object? args]) async {
+    try {
+      await _channel.invokeMethod(method, args);
+    } on PlatformException {
+      playing = sounding = false;
+      error = '播放器没有响应，请再试一次';
+      notifyListeners();
+    }
+  }
 
   /// Plays [tracks] from [at]. The interface shows the song at once, and the
   /// player's own word follows.
-  void play(List<Track> tracks, int at) {
+  void play(List<Track> tracks, int at, {bool shuffled = false}) {
     queue = tracks;
     index = at;
     playing = true;
@@ -227,6 +235,7 @@ class PlayerState extends ChangeNotifier {
       jsonEncode({
         'tracks': [for (final t in tracks) t.json],
         'index': at,
+        'shuffle': shuffled,
       }),
     );
   }

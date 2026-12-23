@@ -24,7 +24,7 @@ class MainActivity : FlutterActivity() {
     private var connecting: ListenableFuture<MediaController>? = null
     private var events: EventChannel.EventSink? = null
     private var watched: Player? = null
-    private val waiting = ArrayList<(PlaybackService) -> Unit>()
+    private val waiting = ArrayList<(PlaybackService?) -> Unit>()
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -35,7 +35,7 @@ class MainActivity : FlutterActivity() {
                     Kernel.setup(applicationContext)
                     val out = if (call.method == "signedIn") Kernel.signedIn.toString()
                     else Kernel.call(call.method, call.arguments as? String ?: "{}")
-                    if (call.method == "logout" || call.method == "qrCheck" && out.contains("\"code\":803")) Streams.forget()
+                    if (call.method == "logout" || call.method == "qrCheck" && out.contains("\"code\":803")) PlaybackService.forgetLossless()
                     main.post { result.success(out) }
                 } catch (e: Throwable) {
                     main.post { result.error("kernel", e.message, null) }
@@ -44,7 +44,7 @@ class MainActivity : FlutterActivity() {
         }
         MethodChannel(messenger, "mygo/player").setMethodCallHandler { call, result ->
             withService { s ->
-                try {
+                if (s == null) result.error("player", "no service", null) else try {
                     player(s, call)
                     result.success(null)
                 } catch (e: Exception) {
@@ -55,7 +55,7 @@ class MainActivity : FlutterActivity() {
         EventChannel(messenger, "mygo/player/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                 events = sink
-                withService { send(it, true) }
+                withService { if (it != null) send(it, true) }
             }
 
             override fun onCancel(arguments: Any?) {
@@ -64,7 +64,7 @@ class MainActivity : FlutterActivity() {
         })
     }
 
-    private fun withService(fn: (PlaybackService) -> Unit) {
+    private fun withService(fn: (PlaybackService?) -> Unit) {
         PlaybackService.instance?.let {
             if (connecting != null) {
                 watch(it)
@@ -72,12 +72,17 @@ class MainActivity : FlutterActivity() {
             }
         }
         waiting.add(fn)
-        if (connecting != null) return
+        // The service may have ended since: a connection that is done is then no use.
+        connecting?.let {
+            if (!it.isDone) return
+            MediaController.releaseFuture(it)
+        }
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         connecting = MediaController.Builder(this, token).buildAsync().also { f ->
             f.addListener({
-                val s = PlaybackService.instance ?: return@addListener
-                watch(s)
+                if (connecting !== f) return@addListener
+                val s = PlaybackService.instance?.takeIf { runCatching { f.get() }.isSuccess }
+                if (s == null) connecting = null else watch(s)
                 val all = ArrayList(waiting)
                 waiting.clear()
                 all.forEach { it(s) }
@@ -93,6 +98,11 @@ class MainActivity : FlutterActivity() {
                 val tracks = a.getJSONArray("tracks")
                 s.asked(true)
                 p.setMediaItems((0 until tracks.length()).map { PlaybackService.item(tracks.getJSONObject(it)) }, a.getInt("index"), C.TIME_UNSET)
+                s.shuffleFrom(a.getInt("index"))
+                if (a.optBoolean("shuffle")) {
+                    p.shuffleModeEnabled = true
+                    if (p.repeatMode == Player.REPEAT_MODE_ONE) p.repeatMode = Player.REPEAT_MODE_OFF
+                }
                 p.prepare()
                 p.play()
             }
@@ -106,7 +116,10 @@ class MainActivity : FlutterActivity() {
             "previous" -> { s.asked(false); p.seekToPrevious(); p.prepare(); p.play() }
             "jump" -> { s.asked(true); p.seekToDefaultPosition(call.arguments as Int); p.prepare(); p.play() }
             "seek" -> p.seekTo((call.arguments as Number).toLong())
-            "shuffle" -> p.shuffleModeEnabled = call.arguments as Boolean
+            "shuffle" -> {
+                s.shuffleFrom(p.currentMediaItemIndex)
+                p.shuffleModeEnabled = call.arguments as Boolean
+            }
             "repeat" -> p.repeatMode = call.arguments as Int
             "level" -> { s.use(call.arguments as String); send(s, false) }
             else -> throw IllegalArgumentException(call.method)

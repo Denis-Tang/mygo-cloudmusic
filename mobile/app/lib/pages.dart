@@ -333,6 +333,7 @@ class DailyCard extends StatelessWidget {
             final h = art + 36 + math.max(0, MediaQuery.textScalerOf(context).scale(74) - 74);
             return Pressable(
               label: '每日推荐',
+              group: true,
               scale: 0.98,
               onTap: songs.isEmpty ? (daily.error == null ? null : daily.load) : () => Navigator.push(context, CupertinoPageRoute(builder: (_) => DailyPage(songs))),
               child: AnimatedContainer(
@@ -471,8 +472,7 @@ Widget playButtons(List<Track> tracks) => SliverToBoxAdapter(
                       for (var i = 0; i < tracks.length; i++)
                         if (tracks[i].playable) i,
                     ];
-                    player.play(tracks, open.isEmpty ? 0 : open[math.Random().nextInt(open.length)]);
-                    player.setShuffle(true);
+                    player.play(tracks, open.isEmpty ? 0 : open[math.Random().nextInt(open.length)], shuffled: true);
                   },
           ),
         ),

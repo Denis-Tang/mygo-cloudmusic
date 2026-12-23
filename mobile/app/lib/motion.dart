@@ -29,13 +29,16 @@ extension Springs on AnimationController {
 /// Gives under the finger: smaller and dimmer at once as it lands, springing
 /// back as it lifts, and let off as the finger slides away.
 class Pressable extends StatefulWidget {
-  const Pressable({super.key, required this.child, required this.onTap, this.label, this.scale = 0.96, this.haptic = false, this.selected});
+  const Pressable({super.key, required this.child, required this.onTap, this.label, this.scale = 0.96, this.haptic = false, this.selected, this.group = false});
   final Widget child;
   final VoidCallback? onTap;
   final String? label;
   final double scale;
   final bool haptic;
   final bool? selected;
+
+  /// Whether buttons inside stay to be found by a screen reader.
+  final bool group;
 
   @override
   State<Pressable> createState() => _PressableState();
@@ -60,7 +63,8 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
       button: true,
       selected: widget.selected,
       enabled: widget.onTap != null,
-      excludeSemantics: widget.label != null,
+      excludeSemantics: widget.label != null && !widget.group,
+      explicitChildNodes: widget.group,
       onTap: widget.onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
