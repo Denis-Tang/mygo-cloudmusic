@@ -176,6 +176,41 @@ func loadSettings() settings {
 	return s
 }
 
+// writeFileAtomic writes data to a unique temporary file in path's directory
+// and renames it into place so crashes never leave a truncated JSON file.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 // save keeps the settings where they were loaded from; defaults that were
 // never loaded, as in tests, are not saved.
 func (s settings) save() error {
@@ -187,10 +222,7 @@ func (s settings) save() error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o600)
+	return writeFileAtomic(path, b, 0o600)
 }
 
 // applyAppearance makes the windows light, dark, or follow the system.

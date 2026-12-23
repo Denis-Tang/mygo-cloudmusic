@@ -71,7 +71,7 @@ func saveBiliFollows(list []biliFollow) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o600)
+	return writeFileAtomic(path, b, 0o600)
 }
 
 // followed reports whether the uploader is followed.

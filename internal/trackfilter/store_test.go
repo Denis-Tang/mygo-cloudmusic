@@ -63,3 +63,24 @@ func TestStoreCanReplaceNull(t *testing.T) {
 		t.Errorf("album time = %d, %v, want 42", got, ok)
 	}
 }
+
+// Pre-1970 album release dates have negative Unix millisecond timestamps and
+// must round-trip through the cache instead of being discarded as unknown.
+func TestStoreKeepsPre1970AlbumTime(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+	classic := time.Date(1961, 6, 25, 0, 0, 0, 0, time.UTC).UnixMilli()
+	if classic >= 0 {
+		t.Fatalf("expected negative timestamp, got %d", classic)
+	}
+	s.SetAlbumTime(77, classic)
+	if got, ok := s.AlbumTime(77); !ok || got != classic {
+		t.Fatalf("in-memory AlbumTime = (%d, %v), want (%d, true)", got, ok, classic)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := NewStore(dir).AlbumTime(77); !ok || got != classic {
+		t.Fatalf("reloaded AlbumTime = (%d, %v), want (%d, true)", got, ok, classic)
+	}
+}

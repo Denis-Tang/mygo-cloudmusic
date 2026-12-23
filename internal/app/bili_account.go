@@ -91,7 +91,7 @@ func (a *app) saveBiliAccount(acc *biliAccount) {
 		diag.Errorf("bili account: %v", err)
 		return
 	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
+	if err := writeFileAtomic(path, b, 0o600); err != nil {
 		diag.Errorf("bili account: %v", err)
 	}
 }

@@ -113,7 +113,7 @@ func (a *app) saveBiliPlaylists() {
 		diag.Errorf("bili playlists: %v", err)
 		return
 	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
+	if err := writeFileAtomic(path, b, 0o600); err != nil {
 		diag.Errorf("bili playlists: %v", err)
 	}
 }
