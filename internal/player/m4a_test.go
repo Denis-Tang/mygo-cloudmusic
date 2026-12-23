@@ -124,3 +124,118 @@ func TestOpenRemoteM4A(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 }
+
+// A mono M4A decodes at its true speed and duplicates each sample to both
+// channels. m4aStream.Read used to step by 4 bytes per frame even for 1-channel
+// PCM, skipping every other sample and playing mono files at double speed.
+func TestM4AMonoDecodesAtRealSpeed(t *testing.T) {
+	const rate = 44100
+	pcm := make([]byte, rate*2)
+	for i := 0; i < rate; i++ {
+		v := uint16(int16(12000 * math.Sin(2*math.Pi*440*float64(i)/float64(rate))))
+		binary.LittleEndian.PutUint16(pcm[i*2:], v)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "*.m4a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg := aacpcm.Config{SampleRate: rate, BitDepth: 16, Channels: 1, Bitrate: 64000}
+	if err := aacm4a.EncodeInterleaved(f, cfg, pcm); err != nil {
+		t.Fatalf("encode mono: %v", err)
+	}
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := openM4AStream(downloaded(b))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer s.Close()
+
+	var samples []float32
+	buf := make([]float32, 4096)
+	for {
+		n, err := s.Read(buf)
+		samples = append(samples, buf[:n]...)
+		if err != nil || n == 0 {
+			break
+		}
+	}
+	frames := len(samples) / 2
+	if frames < rate*9/10 {
+		t.Fatalf("decoded %d frames, want ~%d (mono stride bug halves duration)", frames, rate)
+	}
+	// Check L == R and estimate frequency via zero crossings in the steady middle.
+	crossings := 0
+	start, end := rate/4, rate*3/4
+	for i := start; i < end && (i+1)*2+1 < len(samples); i++ {
+		l, r := samples[i*2], samples[i*2+1]
+		if l != r {
+			t.Fatalf("frame %d: L=%v != R=%v", i, l, r)
+		}
+		if l <= 0 && samples[(i+1)*2] > 0 {
+			crossings++
+		}
+	}
+	freq := float64(crossings) * float64(rate) / float64(end-start)
+	if freq < 400 || freq > 480 {
+		t.Fatalf("estimated frequency %.1f Hz, want ~440 Hz", freq)
+	}
+}
+
+// Closing a shared M4A stream leaves the primary stream playing and releases
+// the underlying download once both streams close. openShared used to omit
+// *m4aStream, so closing the shared stream called dl.Close() and aborted playback.
+func TestSharedM4AStream(t *testing.T) {
+	b := m4aFile(t, 44100)
+	half := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+		w.Write(b[:len(b)/2])
+		w.(http.Flusher).Flush()
+		<-half
+		w.Write(b[len(b)/2:])
+	}))
+	defer srv.Close()
+
+	dl := startDownload(srv.URL, int64(len(b)), nil, nil)
+	playingCh := make(chan stream, 1)
+	go func() {
+		s, err := openStream(dl, 1000)
+		if err != nil {
+			playingCh <- nil
+			return
+		}
+		playingCh <- s
+	}()
+	close(half)
+	playing := <-playingCh
+	if playing == nil {
+		t.Fatal("openStream failed")
+	}
+	shared, err := openShared(dl, 1000)
+	if err != nil {
+		playing.Close()
+		t.Fatalf("openShared: %v", err)
+	}
+	shared.Close()
+
+	buf := make([]float32, 4096)
+	total := 0
+	for {
+		n, err := playing.Read(buf)
+		total += n
+		if err != nil || n == 0 {
+			break
+		}
+	}
+	if total/2 < 44100*9/10 {
+		t.Fatalf("primary stream decoded only %d frames after shared close", total/2)
+	}
+	playing.Close()
+	if _, err := openShared(dl, 1000); err == nil {
+		t.Fatal("download was not released after both M4A streams closed")
+	}
+}

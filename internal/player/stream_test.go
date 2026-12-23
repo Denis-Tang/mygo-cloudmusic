@@ -153,7 +153,7 @@ func TestFLACSeek(t *testing.T) {
 		t.Fatalf("rate %d, length %d", s.SampleRate(), s.Len())
 	}
 	buf := make([]float32, 4096)
-	for _, frame := range []int64{0, 1, 4095, 4096, 50000, 123457, 200000} {
+	for _, frame := range []int64{0, 1, 4095, 4096, 50000, 123457, 200000, 215000, 218000} {
 		if err := s.SetPosition(frame); err != nil {
 			t.Fatal(err)
 		}
@@ -400,5 +400,53 @@ func TestDownloadTakesPartialContent(t *testing.T) {
 	defer dl.mu.Unlock()
 	if dl.err != nil || dl.n != int64(len(b)) {
 		t.Fatalf("%d bytes, %v", dl.n, dl.err)
+	}
+}
+
+// A handoff open error is preserved instead of overwritten by finish(nil) on EOF.
+func TestDownloadHandOpenErrorPreserved(t *testing.T) {
+	b := []byte("hello audio")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+		w.Write(b)
+	}))
+	defer srv.Close()
+	part, err := os.CreateTemp(t.TempDir(), "*.part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing.mp3")
+	dl := startDownload(srv.URL, int64(len(b)), part, func(path string, n int64) (string, bool) {
+		os.Remove(path)
+		return missing, true
+	})
+	defer dl.Close()
+	dl.waitFor(math.MaxInt64)
+	dl.mu.Lock()
+	gotErr := dl.err
+	dl.mu.Unlock()
+	if gotErr == nil {
+		t.Fatal("expected handoff open error to be preserved, got nil")
+	}
+}
+
+// Seeking an MP3 whose malformed ID3v2 header claims more bytes than the file
+// holds must not compute a negative slice offset and panic.
+func TestMP3SeekOversizedID3DoesNotPanic(t *testing.T) {
+	mp3Bytes, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Prepend a valid MP3 with a bogus syncsafe ID3v2 size (16 MiB > file len)
+	// after opening, then seek past preroll.
+	s, err := openMP3Stream(downloaded(mp3Bytes), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.start = 16 << 20
+	if err := s.SetPosition(s.frames + 10000); err != nil {
+		// An EOF from decoder on huge offset is fine; panicking is not.
+		_ = err
 	}
 }

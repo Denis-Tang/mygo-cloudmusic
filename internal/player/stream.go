@@ -98,7 +98,10 @@ func (d *download) run(ctx context.Context, url string) {
 	defer d.release()
 	finish := func(err error) {
 		d.mu.Lock()
-		d.done, d.err = true, err
+		d.done = true
+		if err != nil || d.err == nil {
+			d.err = err
+		}
 		d.cond.Broadcast()
 		d.mu.Unlock()
 	}
@@ -140,10 +143,11 @@ func (d *download) run(ctx context.Context, url string) {
 		}
 		if err == io.EOF {
 			// Whole if as long as promised: the cache's.
+			var handErr error
 			if d.part != "" && (d.size <= 0 || d.n == d.size) {
-				d.hand()
+				handErr = d.hand()
 			}
-			finish(nil)
+			finish(handErr)
 			return
 		}
 		if err != nil {
@@ -187,7 +191,7 @@ func (d *download) toMemory() {
 // hand gives the song, all in, to the cache, and reads it from where it
 // is kept. Windows moves no file that is open: it closes the file first,
 // and opens it again where it went, while no one reads it.
-func (d *download) hand() {
+func (d *download) hand() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.file.Close()
@@ -195,12 +199,14 @@ func (d *download) hand() {
 	f, err := os.Open(path)
 	if err != nil {
 		d.file, d.n, d.done, d.err = nil, 0, true, err
-		return
+		d.cond.Broadcast()
+		return err
 	}
 	d.file = f
 	if ok {
 		d.part = ""
 	}
+	return nil
 }
 
 // Close stops the download and wakes its readers: the stream lets the
@@ -273,9 +279,19 @@ func (d *download) waitFor(n int64) int64 {
 	return d.n
 }
 
+// totalSize returns the download's expected byte size safely across goroutines.
+func (d *download) totalSize() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.size
+}
+
 // readAt reads into b what is in from off, as much as fits. Its caller
 // holds the lock.
 func (d *download) readAt(b []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, nil
+	}
 	n := min(int64(len(b)), d.n-off)
 	if n <= 0 {
 		return 0, nil
@@ -392,6 +408,8 @@ func openShared(dl *download, durationMs int64) (stream, error) {
 		s.spec, s.drop = nil, dl.release
 	case *flacStream:
 		s.spec, s.drop = nil, dl.release
+	case *m4aStream:
+		s.drop = dl.release
 	}
 	return s, nil
 }
@@ -481,12 +499,16 @@ const preroll = 4 * 1152
 
 func (s *mp3Stream) SetPosition(frame int64) error {
 	var off int64
-	if from := frame - preroll; from > 0 && s.frames > 0 {
-		size := s.dl.size
+	if from := min(frame-preroll, s.frames); from > 0 && s.frames > 0 {
+		size := s.dl.totalSize()
 		if size <= 0 {
 			size = s.dl.waitFor(math.MaxInt64)
 		}
-		off = s.start + int64(float64(size-s.start)*float64(from)/float64(s.frames))
+		if size > s.start {
+			off = s.start + int64(float64(size-s.start)*float64(from)/float64(s.frames))
+		} else {
+			off = min(s.start, size)
+		}
 		off = findFrame(s.dl, off)
 	}
 	dec, err := gomp3.NewDecoder(&downloadReader{d: s.dl, pos: off})
