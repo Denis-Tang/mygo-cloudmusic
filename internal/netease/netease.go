@@ -128,7 +128,9 @@ type Playlist struct {
 	SpecialType int     `json:"specialType"` // 5: the listener's liked songs
 	Privacy     int     `json:"privacy"`     // 10: only its creator sees it
 	Subscribed  bool    `json:"subscribed"`
-	Creator     struct {
+	// TrackUpdateTime is when its songs last changed, in Unix milliseconds.
+	TrackUpdateTime int64 `json:"trackUpdateTime"`
+	Creator         struct {
 		UserID   int64  `json:"userId"`
 		Nickname string `json:"nickname"`
 	} `json:"creator"`
