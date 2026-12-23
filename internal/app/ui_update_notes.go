@@ -8,21 +8,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Keep the updater's parsed Markdown and its link policy. Top-level changes
-// get track numbers; nested lists retain their own numbering or bullets.
+// Keep Markdown numbering and nested bullets, but let the spacing between
+// top-level changes separate them without adding decoration.
 func updateBlocks(c *ui.Context, p palette, blocks []updatefront.Block, top bool) {
 	for _, block := range blocks {
 		switch block.Kind {
 		case updatefront.List:
 			for i, item := range block.Items {
 				ui.Row(c).AlignItems(ui.Start).Gap(10).Children(func() {
-					mark := "•"
-					if top {
-						mark = fmt.Sprintf("%02d", i+1)
-					} else if block.Ordered {
-						mark = fmt.Sprintf("%d.", i+1)
+					if block.Ordered {
+						ui.Text(c, fmt.Sprintf("%d.", i+1)).TextColor(p.muted)
+					} else if !top {
+						ui.Text(c, "•").TextColor(p.muted)
 					}
-					ui.Text(c, mark).Width(22).FontSize(14).LineHeight(1.5).FontFeatures("tnum").FontWeight(650).TextColor(p.accentLabel())
 					ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() { updateBlocks(c, p, item, false) })
 				})
 			}
@@ -39,7 +37,7 @@ func updateBlocks(c *ui.Context, p palette, blocks []updatefront.Block, top bool
 			// title. Other Markdown stays inline, including leading links.
 			runs := block.Inlines
 			if len(runs) > 1 && runs[0].Kind == updatefront.Strong && strings.HasPrefix(runs[1].Text, "　") {
-				ui.RichText(c).FontSize(15).LineHeight(1.35).Bold().Selectable().Children(func() { updateInlines(c, p, runs[0].Children) })
+				ui.RichText(c).FontSize(15).LineHeight(1.35).FontWeight(600).Selectable().Children(func() { updateInlines(c, p, runs[0].Children) })
 				lead := strings.TrimPrefix(runs[1].Text, "　")
 				ui.RichText(c).FontSize(14).LineHeight(1.4).TextColor(p.muted).Selectable().Children(func() {
 					ui.Text(c, lead)
