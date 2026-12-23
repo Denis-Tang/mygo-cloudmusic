@@ -158,3 +158,6 @@ class Look {
 
   static Look of(BuildContext context) => MediaQuery.platformBrightnessOf(context) == Brightness.dark ? night : light;
 }
+
+/// A sheet of choices as wide as a phone's, on a tablet too.
+Widget sheetWidth(Widget sheet) => ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: sheet);

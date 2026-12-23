@@ -653,19 +653,21 @@ class _MinePageState extends State<MinePage> {
 
   void _account(BuildContext context) => showCupertinoModalPopup<void>(
     context: context,
-    builder: (context) => CupertinoActionSheet(
-      title: Text(session.nickname),
-      actions: [
-        CupertinoActionSheetAction(
-          isDestructiveAction: true,
-          onPressed: () {
-            Navigator.pop(context);
-            session.logout().catchError((_) {});
-          },
-          child: const Text('退出登录'),
-        ),
-      ],
-      cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+    builder: (context) => sheetWidth(
+      CupertinoActionSheet(
+        title: Text(session.nickname),
+        actions: [
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () {
+              Navigator.pop(context);
+              session.logout().catchError((_) {});
+            },
+            child: const Text('退出登录'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      ),
     ),
   );
 }

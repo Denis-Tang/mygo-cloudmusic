@@ -99,7 +99,8 @@ object Streams {
         val error = r.optString("error")
         if (error.isNotEmpty()) throw if (r.optBoolean("unavailable")) UnavailableException(error) else IOException(error)
         val got = r.getJSONObject("ok").let { Found(it.getString("url"), it.optLong("size"), now) }
-        android.util.Log.i("MyGoPerf", "address song=$id ms=${android.os.SystemClock.elapsedRealtime() - now}")
+        val served = r.getJSONObject("ok").let { it.optString("level") + " " + it.optString("type") }
+        android.util.Log.i("MyGoPerf", "address song=$id asked=$level got=$served size=${got.size} ms=${android.os.SystemClock.elapsedRealtime() - now}")
         synchronized(found) {
             if (found.size > 200) found.clear()
             found[key] = got

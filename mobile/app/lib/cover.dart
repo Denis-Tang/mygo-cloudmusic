@@ -111,6 +111,33 @@ Color mainColor(List<int> px) {
   return out.toColor();
 }
 
+final _mists = <String, Future<ui.Image>>{};
+
+/// A cover blurred to color, small and made once: blurring the whole page as
+/// it grows takes longer than a frame.
+Future<ui.Image> mistOf(String url) {
+  if (_mists.length > 8) _mists.remove(_mists.keys.first);
+  return _mists[url] ??= _mist(url)
+    ..onError((e, _) {
+      _mists.remove(url);
+      throw e!;
+    }).ignore();
+}
+
+Future<ui.Image> _mist(String url) async {
+  const n = 96.0;
+  final codec = await ui.instantiateImageCodec(await _bytes(sized(url, 160)), targetWidth: 96, targetHeight: 96);
+  final cover = (await codec.getNextFrame()).image;
+  final out = ui.PictureRecorder();
+  final canvas = Canvas(out)..clipRect(const Rect.fromLTWH(0, 0, n, n));
+  canvas.drawImage(cover, Offset.zero, Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7, tileMode: TileMode.clamp));
+  final picture = out.endRecording();
+  final image = await picture.toImage(96, 96);
+  picture.dispose();
+  cover.dispose();
+  return image;
+}
+
 final _http = HttpClient();
 
 Future<Uint8List> _bytes(String url) async {

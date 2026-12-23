@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -595,21 +594,23 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
 
 void showLevels(BuildContext context) => showCupertinoModalPopup<void>(
   context: context,
-  builder: (context) => CupertinoActionSheet(
-    title: const Text('音质'),
-    message: const Text('无损及以上需要黑胶 VIP，没有时播放所能播放的最高音质；下一首开始生效'),
-    actions: [
-      for (final l in levels.entries)
-        CupertinoActionSheetAction(
-          isDefaultAction: l.key == player.level,
-          onPressed: () {
-            Navigator.pop(context);
-            player.setLevel(l.key);
-          },
-          child: Text(l.value),
-        ),
-    ],
-    cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+  builder: (context) => sheetWidth(
+    CupertinoActionSheet(
+      title: const Text('音质'),
+      message: const Text('无损及以上需要黑胶 VIP，没有时播放所能播放的最高音质；下一首开始生效'),
+      actions: [
+        for (final l in levels.entries)
+          CupertinoActionSheetAction(
+            isDefaultAction: l.key == player.level,
+            onPressed: () {
+              Navigator.pop(context);
+              player.setLevel(l.key);
+            },
+            child: Text(l.value),
+          ),
+      ],
+      cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+    ),
   ),
 );
 
@@ -719,22 +720,18 @@ class PlayingGround extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (url.isNotEmpty)
-                  AnimatedSwitcher(
+                FutureBuilder(
+                  future: url.isEmpty ? null : mistOf(url),
+                  builder: (_, mist) => AnimatedSwitcher(
                     duration: const Duration(milliseconds: 600),
-                    child: RepaintBoundary(
-                      key: ValueKey(url),
-                      child: Opacity(
-                        opacity: 0.5,
-                        child: ImageFiltered(
-                          imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.clamp),
-                          child: SizedBox.expand(
-                            child: Image.network(sized(url, 160), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox()),
+                    child: mist.data == null
+                        ? const SizedBox()
+                        : SizedBox.expand(
+                            key: ObjectKey(mist.data),
+                            child: RawImage(image: mist.data, fit: BoxFit.cover, filterQuality: FilterQuality.medium, opacity: const AlwaysStoppedAnimation(0.5)),
                           ),
-                        ),
-                      ),
-                    ),
                   ),
+                ),
                 DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
