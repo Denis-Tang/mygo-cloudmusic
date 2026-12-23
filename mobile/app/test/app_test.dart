@@ -74,6 +74,8 @@ Future<void> start(WidgetTester t, Size size, {bool signedIn = false}) async {
     ..playing = false;
   await t.pumpWidget(const MusicApp());
   await session.load();
+  lists.clear();
+  if (signedIn) await lists.load();
   await t.pumpAndSettle();
 }
 
@@ -254,6 +256,10 @@ void main() {
     expect(asked.singleWhere((a) => a.$1 == 'addSong').$2, {'id': 9, 'song': 1});
     expect(find.text('已收藏到「夜里听」'), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
+    // NetEase's own list, which does not have it yet, is not waited for.
+    await t.tap(label('我的'));
+    await t.pumpAndSettle();
+    expect(label('夜里听，1 首'), findsOneWidget);
   });
 
   // Someone else's playlist and an album are saved by their button, which

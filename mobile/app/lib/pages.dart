@@ -69,6 +69,13 @@ class Loader<T> extends ChangeNotifier {
 
   void changed() => notifyListeners();
 
+  /// Has [now] at once, over what is on its way.
+  void put(T now) {
+    _run++;
+    data = now;
+    notifyListeners();
+  }
+
   Future<void> load() async {
     final run = ++_run;
     error = null;

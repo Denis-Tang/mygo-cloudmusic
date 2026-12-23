@@ -76,10 +76,20 @@ Future<void> newPlaylist([Track? song]) async {
   final name = await askName(root.currentContext!, '新建歌单');
   if (name == null) return;
   await act(() async {
-    final made = Playlist(await kernel('makePlaylist', {'title': name}));
-    if (song != null) await kernel('addSong', {'id': made.id, 'song': song.id});
+    final Map<String, dynamic> made = await kernel('makePlaylist', {'title': name});
+    // NetEase's own list may take seconds to have it.
+    void show(Map<String, dynamic> more) {
+      final p = Playlist({...made, 'creatorId': session.uid, ...more});
+      final all = [...?lists.data?.where((x) => x.id != p.id)];
+      if (lists.data != null) lists.put(all..insert(all.indexWhere((x) => x.liked) + 1, p));
+    }
+
+    show({});
+    if (song == null) return;
+    await kernel('addSong', {'id': made['id'], 'song': song.id});
+    show({'trackCount': 1, 'cover': song.cover});
   }, song == null ? '歌单「$name」建好了' : '已收藏到「$name」');
-  lists.load();
+  if (lists.data == null) lists.load();
 }
 
 /// Which of the listener's playlists to keep [t] in.
@@ -407,7 +417,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
     if (!await sure(root.currentContext!, '删除「${p.name}」？', '歌单会从你的网易云账号里删掉，不能恢复；里面的歌不受影响。', '删除歌单')) return;
     _deleting = true;
     if (await act(() => kernel('dropPlaylist', {'id': p.id}), '歌单已删除')) {
-      lists.load();
+      final all = lists.data;
+      if (all != null) lists.put([...all.where((x) => x.id != p.id)]);
       if (mounted) Navigator.pop(context);
     } else {
       _deleting = false;
