@@ -1,5 +1,8 @@
 package com.denistang.mygomusic
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
@@ -27,6 +30,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import org.json.JSONArray
@@ -115,12 +119,27 @@ class PlaybackService : MediaSessionService() {
         player.preloadConfiguration = ExoPlayer.PreloadConfiguration(10_000_000L)
         player.addListener(listener)
         player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                if (askedAt != 0L && state == Player.STATE_READY)
+                    Log.i("MyGoPerf", "ready ms=${System.currentTimeMillis() - askedAt}")
+            }
+
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
                 if (askedAt == 0L) return
                 Log.i("MyGoPerf", "sound song=${player.currentMediaItem?.mediaId} ms=${playoutStartSystemTimeMs - askedAt}")
                 askedAt = 0L
             }
         })
+        // Media3's own channel is a quiet one, which some lock screens leave out.
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("playing", "正在播放", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).setChannelId("playing").build())
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

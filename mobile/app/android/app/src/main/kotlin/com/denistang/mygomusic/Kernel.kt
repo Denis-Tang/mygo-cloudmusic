@@ -93,6 +93,7 @@ object Streams {
         val error = r.optString("error")
         if (error.isNotEmpty()) throw if (r.optBoolean("unavailable")) UnavailableException(error) else IOException(error)
         val url = r.getJSONObject("ok").getString("url")
+        android.util.Log.i("MyGoPerf", "address song=$id ms=${android.os.SystemClock.elapsedRealtime() - now}")
         synchronized(found) {
             if (found.size > 200) found.clear()
             found[key] = Found(url, now)

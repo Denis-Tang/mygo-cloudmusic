@@ -11,7 +11,11 @@ String sized(String url, int px) => url.isEmpty ? '' : '$url?param=${px}y$px';
 /// Sizes NetEase is asked for, few so that lists and cards share pictures.
 int coverSize(double points, double ratio) {
   final px = points * ratio;
-  return px <= 160 ? 160 : px <= 360 ? 360 : 800;
+  return px <= 160
+      ? 160
+      : px <= 360
+      ? 360
+      : 800;
 }
 
 class Cover extends StatelessWidget {
@@ -23,8 +27,10 @@ class Cover extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final empty = ColoredBox(
-      color: look.press,
-      child: Center(child: Icon(CupertinoIcons.music_note, size: size * 0.32, color: look.faint)),
+      color: Color.alphaBlend(look.press, look.panel),
+      child: Center(
+        child: Icon(CupertinoIcons.music_note, size: size * 0.32, color: look.faint),
+      ),
     );
     return ClipPath(
       clipper: ShapeBorderClipper(shape: corners(radius)),
@@ -37,13 +43,19 @@ class Cover extends StatelessWidget {
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 excludeFromSemantics: true,
-                errorBuilder: (_, _, _) => empty,
+                errorBuilder: (_, e, _) {
+                  debugPrint('cover: $e');
+                  return empty;
+                },
                 frameBuilder: (_, child, frame, sync) => sync
                     ? child
-                    : Stack(fit: StackFit.expand, children: [
-                        empty,
-                        AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 220), child: child),
-                      ]),
+                    : Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          empty,
+                          AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 220), child: child),
+                        ],
+                      ),
               ),
       ),
     );
@@ -99,7 +111,7 @@ Color mainColor(List<int> px) {
   return out.toColor();
 }
 
-final _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+final _http = HttpClient();
 
 Future<Uint8List> _bytes(String url) async {
   final res = await (await _http.getUrl(Uri.parse(url))).close();

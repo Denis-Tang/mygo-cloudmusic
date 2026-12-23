@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -38,98 +39,133 @@ class _NowPlayingState extends State<NowPlaying> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([player, session]),
-        builder: (context, _) {
-          final t = player.track;
-          if (t == null) return const SizedBox();
-          return LayoutBuilder(builder: (context, box) {
-            final pad = MediaQuery.paddingOf(context);
-            final w = box.maxWidth, h = box.maxHeight - pad.vertical;
-            final wide = w > h * 1.05 && w >= 640;
-            // Landscape phones are too low for a cover above its controls.
-            final low = h < 520;
-            final Widget body;
-            if (wide) {
-              final side = math.min(w * 0.4, h - (low ? 60 : 300)).clamp(100.0, 460.0);
-              body = Row(children: [
+    listenable: Listenable.merge([player, session]),
+    builder: (context, _) {
+      final t = player.track;
+      if (t == null) return const SizedBox();
+      return LayoutBuilder(
+        builder: (context, box) {
+          final pad = MediaQuery.paddingOf(context);
+          final w = box.maxWidth, h = box.maxHeight - pad.vertical;
+          final wide = w > h * 1.05 && w >= 640;
+          // Landscape phones are too low for a cover above its controls.
+          final low = h < 520;
+          final Widget body;
+          if (wide) {
+            final side = math.min(w * 0.4, h - (low ? 60 : 300)).clamp(100.0, 460.0);
+            body = Row(
+              children: [
                 Expanded(
                   flex: 46,
                   child: Center(
                     child: SingleChildScrollView(
                       physics: low ? null : const NeverScrollableScrollPhysics(),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        if (!low) _cover(t, side),
-                        SizedBox(height: low ? 8 : 26),
-                        SizedBox(width: math.max(side, math.min(320, w * 0.4)), child: Controls(track: t)),
-                      ]),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!low) _cover(t, side),
+                          SizedBox(height: low ? 8 : 26),
+                          SizedBox(
+                            width: math.max(side, math.min(320, w * 0.4)),
+                            child: Controls(track: t),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                Expanded(flex: 54, child: Padding(padding: const EdgeInsets.only(right: 40), child: LyricsView(active: widget.visible))),
-              ]);
-            } else {
-              final side = math.min(w - 56, h * 0.46).clamp(120.0, 560.0);
-              final inset = math.max(28.0, (w - 560) / 2);
-              body = Column(children: [
+                Expanded(
+                  flex: 54,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 40),
+                    child: LyricsView(active: widget.visible),
+                  ),
+                ),
+              ],
+            );
+          } else {
+            final side = math.min(w - 56, h * 0.46).clamp(120.0, 560.0);
+            final inset = math.max(28.0, (w - 560) / 2);
+            body = Column(
+              children: [
                 Expanded(
                   child: PageView(
                     controller: _pages,
                     onPageChanged: (p) => setState(() => _page = p),
                     children: [
                       Center(child: _cover(t, side)),
-                      Padding(padding: EdgeInsets.symmetric(horizontal: inset), child: LyricsView(active: widget.visible && _page == 1)),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: LyricsView(active: widget.visible && _page == 1),
+                      ),
                     ],
                   ),
                 ),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  for (var i = 0; i < 2; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      margin: const EdgeInsets.all(3),
-                      width: i == _page ? 16 : 6,
-                      height: 6,
-                      decoration: ShapeDecoration(color: i == _page ? _white : _dim, shape: corners(3)),
-                    ),
-                ]),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < 2; i++)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        margin: const EdgeInsets.all(3),
+                        width: i == _page ? 16 : 6,
+                        height: 6,
+                        decoration: ShapeDecoration(color: i == _page ? _white : _dim, shape: corners(3)),
+                      ),
+                  ],
+                ),
                 const SizedBox(height: 14),
-                Padding(padding: EdgeInsets.symmetric(horizontal: inset), child: Controls(track: t)),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  child: Controls(track: t),
+                ),
                 const SizedBox(height: 18),
-              ]);
-            }
-            return Padding(
-              padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, pad.bottom),
-              child: Column(children: [
+              ],
+            );
+          }
+          return Padding(
+            padding: EdgeInsets.fromLTRB(pad.left, pad.top, pad.right, pad.bottom),
+            child: Column(
+              children: [
                 SizedBox(
                   height: 48,
-                  child: Row(children: [
-                    const SizedBox(width: 12),
-                    IconTap(CupertinoIcons.chevron_down, label: '收起', onTap: widget.onClose, color: _white, size: 22),
-                    Expanded(
-                      child: Center(
-                        child: Container(width: 36, height: 5, decoration: ShapeDecoration(color: _dim, shape: corners(2.5))),
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 12),
+                      IconTap(CupertinoIcons.chevron_down, label: '收起', onTap: widget.onClose, color: _white, size: 22),
+                      Expanded(
+                        child: Center(
+                          child: Container(
+                            width: 36,
+                            height: 5,
+                            decoration: ShapeDecoration(color: _dim, shape: corners(2.5)),
+                          ),
+                        ),
                       ),
-                    ),
-                    IconTap(CupertinoIcons.list_bullet, label: '待播清单', onTap: () => showQueue(context), color: _white, size: 22),
-                    const SizedBox(width: 12),
-                  ]),
+                      IconTap(CupertinoIcons.list_bullet, label: '待播清单', onTap: () => showQueue(context), color: _white, size: 22),
+                      const SizedBox(width: 12),
+                    ],
+                  ),
                 ),
                 Expanded(child: body),
-              ]),
-            );
-          });
+              ],
+            ),
+          );
         },
       );
+    },
+  );
 
   Widget _cover(Track t, double side) => AnimatedBuilder(
-        animation: widget.open,
-        builder: (_, child) => Opacity(opacity: widget.open.value >= 0.999 ? 1 : 0, child: child),
-        child: SizedBox.square(
-          key: widget.coverKey,
-          dimension: side,
-          child: PlayingCover(t.cover, size: side),
-        ),
-      );
+    animation: widget.open,
+    builder: (_, child) => Opacity(opacity: widget.open.value >= 0.999 ? 1 : 0, child: child),
+    child: SizedBox.square(
+      key: widget.coverKey,
+      dimension: side,
+      child: PlayingCover(t.cover, size: side),
+    ),
+  );
 }
 
 /// The cover, a little smaller while paused, as Apple Music has it.
@@ -140,18 +176,18 @@ class PlayingCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(end: player.playing ? 1 : 0.86),
-        duration: const Duration(milliseconds: 520),
-        curve: Curves.easeOutBack,
-        builder: (_, s, child) => Transform.scale(scale: s, child: child),
-        child: DecoratedBox(
-          decoration: ShapeDecoration(
-            shape: corners(radiusCard),
-            shadows: const [BoxShadow(color: Color(0x59000000), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -8)],
-          ),
-          child: Cover(url, size: size, radius: radiusCard),
-        ),
-      );
+    tween: Tween(end: player.playing ? 1 : 0.86),
+    duration: const Duration(milliseconds: 520),
+    curve: Curves.easeOutBack,
+    builder: (_, s, child) => Transform.scale(scale: s, child: child),
+    child: DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: corners(radiusCard),
+        shadows: const [BoxShadow(color: Color(0x59000000), blurRadius: 40, offset: Offset(0, 18), spreadRadius: -8)],
+      ),
+      child: Cover(url, size: size, radius: radiusCard),
+    ),
+  );
 }
 
 class Controls extends StatelessWidget {
@@ -161,51 +197,92 @@ class Controls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final liked = session.liked.contains(track.id);
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(track.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _white, fontSize: 22, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 3),
-            Text(player.error.isEmpty ? track.artist : player.error,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _soft, fontSize: 16)),
-          ]),
-        ),
-        if (session.uid != null)
-          IconTap(liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
-              label: liked ? '取消喜欢' : '喜欢',
-              color: liked ? const Color(0xFFFF5A66) : _white,
-              haptic: true,
-              onTap: () => session.like(track.id, !liked).catchError((_) {})),
-      ]),
-      const SizedBox(height: 10),
-      const Scrubber(),
-      const SizedBox(height: 6),
-      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        IconTap(CupertinoIcons.shuffle,
-            label: '随机播放', selected: player.shuffle, size: 20, color: player.shuffle ? _white : _dim, haptic: true, onTap: () => player.setShuffle(!player.shuffle)),
-        IconTap(CupertinoIcons.backward_fill, label: '上一首', size: 32, color: _white, haptic: true, onTap: player.previous),
-        Pressable(
-          label: player.playing ? '暂停' : '播放',
-          onTap: player.toggle,
-          scale: 0.88,
-          haptic: true,
-          child: SizedBox.square(
-            dimension: 68,
-            child: Stack(alignment: Alignment.center, children: [
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 160),
-                transitionBuilder: (c, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: 0.7, end: 1.0).animate(a), child: c)),
-                child: Icon(player.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, key: ValueKey(player.playing), size: 46, color: _white),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _white, fontSize: 22, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    player.error.isEmpty ? track.artist : player.error,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _soft, fontSize: 16),
+                  ),
+                ],
               ),
-            ]),
-          ),
+            ),
+            if (session.uid != null)
+              IconTap(
+                liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                label: liked ? '取消喜欢' : '喜欢',
+                color: liked ? const Color(0xFFFF5A66) : _white,
+                haptic: true,
+                onTap: () => session.like(track.id, !liked).catchError((_) {}),
+              ),
+          ],
         ),
-        IconTap(CupertinoIcons.forward_fill, label: '下一首', size: 32, color: _white, haptic: true, onTap: player.next),
-        IconTap(player.repeat == 1 ? CupertinoIcons.repeat_1 : CupertinoIcons.repeat,
-            label: const ['顺序播放', '单曲循环', '列表循环'][player.repeat], size: 20, color: player.repeat == 0 ? _dim : _white, haptic: true, onTap: player.cycleRepeat),
-      ]),
-    ]);
+        const SizedBox(height: 10),
+        const Scrubber(),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            IconTap(
+              CupertinoIcons.shuffle,
+              label: '随机播放',
+              selected: player.shuffle,
+              size: 20,
+              color: player.shuffle ? _white : _dim,
+              haptic: true,
+              onTap: () => player.setShuffle(!player.shuffle),
+            ),
+            IconTap(CupertinoIcons.backward_fill, label: '上一首', size: 32, color: _white, haptic: true, onTap: player.previous),
+            Pressable(
+              label: player.playing ? '暂停' : '播放',
+              onTap: player.toggle,
+              scale: 0.88,
+              haptic: true,
+              child: SizedBox.square(
+                dimension: 68,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 160),
+                      transitionBuilder: (c, a) => FadeTransition(
+                        opacity: a,
+                        child: ScaleTransition(scale: Tween(begin: 0.7, end: 1.0).animate(a), child: c),
+                      ),
+                      child: Icon(player.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, key: ValueKey(player.playing), size: 46, color: _white),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            IconTap(CupertinoIcons.forward_fill, label: '下一首', size: 32, color: _white, haptic: true, onTap: player.next),
+            IconTap(
+              player.repeat == 1 ? CupertinoIcons.repeat_1 : CupertinoIcons.repeat,
+              label: const ['顺序播放', '单曲循环', '列表循环'][player.repeat],
+              size: 20,
+              color: player.repeat == 0 ? _dim : _white,
+              haptic: true,
+              onTap: player.cycleRepeat,
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -218,9 +295,9 @@ class Scrubber extends StatefulWidget {
   State<Scrubber> createState() => _ScrubberState();
 }
 
-class _ScrubberState extends State<Scrubber> with TickerProviderStateMixin {
+class _ScrubberState extends State<Scrubber> with SingleTickerProviderStateMixin {
   late final _grow = AnimationController.unbounded(vsync: this, value: 0);
-  late final Ticker _tick = createTicker((_) => _at.value = player.position);
+  Timer? _tick;
   final _at = ValueNotifier(0);
   double? _drag;
 
@@ -233,53 +310,61 @@ class _ScrubberState extends State<Scrubber> with TickerProviderStateMixin {
 
   void _sync() {
     _at.value = player.position;
-    if (player.sounding && !_tick.isActive) _tick.start();
-    if (!player.sounding && _tick.isActive) _tick.stop();
+    // The line moves about a pixel in this time: more frames would show
+    // nothing new.
+    if (player.sounding) {
+      _tick ??= Timer.periodic(const Duration(milliseconds: 200), (_) => _at.value = player.position);
+    } else {
+      _tick?.cancel();
+      _tick = null;
+    }
   }
 
   @override
   void dispose() {
     player.removeListener(_sync);
-    _tick.dispose();
+    _tick?.cancel();
     _grow.dispose();
     _at.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final total = math.max(1, player.duration.inMilliseconds);
-        void end() {
-          final d = _drag;
-          if (d != null) player.seek((d * total).round());
-          setState(() => _drag = null);
-          _grow.springTo(0, pressSpring);
-        }
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final total = math.max(1, player.duration.inMilliseconds);
+      void end() {
+        final d = _drag;
+        if (d != null) player.seek((d * total).round());
+        setState(() => _drag = null);
+        _grow.springTo(0, pressSpring);
+      }
 
-        return Semantics(
-          label: '播放进度',
-          slider: true,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: (_) {
-              setState(() => _drag = player.position / total);
-              _grow.springTo(1, pressSpring);
-            },
-            onHorizontalDragUpdate: (d) => setState(() => _drag = (_drag! + d.delta.dx / box.maxWidth).clamp(0.0, 1.0)),
-            onHorizontalDragEnd: (_) => end(),
-            onHorizontalDragCancel: () {
-              if (_drag != null) end();
-            },
-            onTapUp: (d) => player.seek((d.localPosition.dx / box.maxWidth * total).round().clamp(0, total)),
-            child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: Listenable.merge([_grow, _at]),
-                builder: (_, _) {
-                  final f = _drag ?? (_at.value / total).clamp(0.0, 1.0);
-                  final thick = 5 + 5 * _grow.value;
-                  final now = (f * total).round();
-                  const style = TextStyle(color: _soft, fontSize: 12, fontFeatures: [FontFeature.tabularFigures()]);
-                  return Column(children: [
+      return Semantics(
+        label: '播放进度',
+        slider: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) {
+            setState(() => _drag = player.position / total);
+            _grow.springTo(1, pressSpring);
+          },
+          onHorizontalDragUpdate: (d) => setState(() => _drag = (_drag! + d.delta.dx / box.maxWidth).clamp(0.0, 1.0)),
+          onHorizontalDragEnd: (_) => end(),
+          onHorizontalDragCancel: () {
+            if (_drag != null) end();
+          },
+          onTapUp: (d) => player.seek((d.localPosition.dx / box.maxWidth * total).round().clamp(0, total)),
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: Listenable.merge([_grow, _at]),
+              builder: (_, _) {
+                final f = _drag ?? (_at.value / total).clamp(0.0, 1.0);
+                final thick = 5 + 5 * _grow.value;
+                final now = (f * total).round();
+                const style = TextStyle(color: _soft, fontSize: 12, fontFeatures: [FontFeature.tabularFigures()]);
+                return Column(
+                  children: [
                     SizedBox(
                       height: 26,
                       child: Center(
@@ -289,19 +374,30 @@ class _ScrubberState extends State<Scrubber> with TickerProviderStateMixin {
                             height: thick,
                             color: const Color(0x40FFFFFF),
                             alignment: Alignment.centerLeft,
-                            child: FractionallySizedBox(widthFactor: f, child: const ColoredBox(color: Color(0xE6FFFFFF), child: SizedBox.expand())),
+                            child: FractionallySizedBox(
+                              widthFactor: f,
+                              child: const ColoredBox(color: Color(0xE6FFFFFF), child: SizedBox.expand()),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(clock(now), style: style), Text('-${clock(total - now)}', style: style)]),
-                  ]);
-                },
-              ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(clock(now), style: style),
+                        Text('-${clock(total - now)}', style: style),
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
           ),
-        );
-      });
+        ),
+      );
+    },
+  );
 }
 
 /// The lyrics, following the song word by word until a finger scrolls them.
@@ -368,7 +464,12 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     final c = _keys[_line].currentContext;
     if (c == null || !_scroll.hasClients) return;
     final still = MediaQuery.disableAnimationsOf(context);
-    Scrollable.ensureVisible(c, alignment: 0.32, duration: Duration(milliseconds: still ? 0 : 560), curve: Curves.easeOutQuint);
+    Scrollable.ensureVisible(
+      c,
+      alignment: 0.32,
+      duration: Duration(milliseconds: still ? 0 : 560),
+      curve: Curves.easeOutQuint,
+    );
   }
 
   @override
@@ -384,7 +485,11 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     final lines = _lines;
     if (lines == null) return const Center(child: CupertinoActivityIndicator(color: _soft));
-    if (lines.isEmpty) return const Center(child: Text('这首歌没有歌词，静静听就好', style: TextStyle(color: _soft, fontSize: 16)));
+    if (lines.isEmpty) {
+      return const Center(
+        child: Text('这首歌没有歌词，静静听就好', style: TextStyle(color: _soft, fontSize: 16)),
+      );
+    }
     return LayoutBuilder(
       builder: (context, box) => ShaderMask(
         shaderCallback: (r) => const LinearGradient(
@@ -402,9 +507,7 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
           child: SingleChildScrollView(
             controller: _scroll,
             padding: EdgeInsets.only(top: box.maxHeight * 0.3, bottom: box.maxHeight * 0.6),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (var i = 0; i < lines.length; i++) _row(lines[i], i),
-            ]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (var i = 0; i < lines.length; i++) _row(lines[i], i)]),
           ),
         ),
       ),
@@ -432,21 +535,36 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
           child: AnimatedOpacity(
             opacity: on ? 1 : 0.4,
             duration: const Duration(milliseconds: 320),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (on && l.words.isNotEmpty)
-                RepaintBoundary(
-                  child: ValueListenableBuilder(
-                    valueListenable: _now,
-                    builder: (_, now, _) => Text.rich(TextSpan(children: [
-                      for (final w in l.words)
-                        TextSpan(text: w.text, style: TextStyle(color: _white.withValues(alpha: 0.42 + 0.58 * ((now - w.start) / math.max(1, w.end - w.start)).clamp(0.0, 1.0)))),
-                    ]), style: style),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (on && l.words.isNotEmpty)
+                  RepaintBoundary(
+                    child: ValueListenableBuilder(
+                      valueListenable: _now,
+                      builder: (_, now, _) => Text.rich(
+                        TextSpan(
+                          children: [
+                            for (final w in l.words)
+                              TextSpan(
+                                text: w.text,
+                                style: TextStyle(color: _white.withValues(alpha: 0.42 + 0.58 * ((now - w.start) / math.max(1, w.end - w.start)).clamp(0.0, 1.0))),
+                              ),
+                          ],
+                        ),
+                        style: style,
+                      ),
+                    ),
+                  )
+                else
+                  Text(l.text, style: style),
+                if (l.trans.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(l.trans, style: const TextStyle(color: _soft, fontSize: 16, height: 1.35)),
                   ),
-                )
-              else
-                Text(l.text, style: style),
-              if (l.trans.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(l.trans, style: const TextStyle(color: _soft, fontSize: 16, height: 1.35))),
-            ]),
+              ],
+            ),
           ),
         ),
       ),
@@ -468,48 +586,73 @@ void showQueue(BuildContext context) {
           color: look.panel,
           shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(radiusPanel))),
         ),
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 8, 6),
-            child: Row(children: [
-              Expanded(child: Text('待播清单', style: TextStyle(color: look.text, fontSize: 20, fontWeight: FontWeight.w700))),
-              IconTap(CupertinoIcons.xmark, label: '关闭', size: 18, color: look.muted, onTap: () => Navigator.pop(context)),
-            ]),
-          ),
-          Expanded(
-            child: ListenableBuilder(
-              listenable: player,
-              builder: (_, _) => ListView.builder(
-                controller: row,
-                itemExtent: 58,
-                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 12),
-                itemCount: player.queue.length,
-                itemBuilder: (_, i) {
-                  final t = player.queue[i], on = i == player.index;
-                  return Pressable(
-                    label: '${t.name}，${t.artist}',
-                    selected: on,
-                    scale: 0.98,
-                    onTap: () => player.jump(i),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(children: [
-                        Cover(t.cover, size: 42, radius: radiusTile),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: on ? look.accent : look.text, fontSize: 15, fontWeight: FontWeight.w600)),
-                            Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: look.faint, fontSize: 13)),
-                          ]),
-                        ),
-                      ]),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 8, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '待播清单',
+                      style: TextStyle(color: look.text, fontSize: 20, fontWeight: FontWeight.w700),
                     ),
-                  );
-                },
+                  ),
+                  IconTap(CupertinoIcons.xmark, label: '关闭', size: 18, color: look.muted, onTap: () => Navigator.pop(context)),
+                ],
               ),
             ),
-          ),
-        ]),
+            Expanded(
+              child: ListenableBuilder(
+                listenable: player,
+                builder: (_, _) => ListView.builder(
+                  controller: row,
+                  itemExtent: 58,
+                  padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 12),
+                  itemCount: player.queue.length,
+                  itemBuilder: (_, i) {
+                    final t = player.queue[i], on = i == player.index;
+                    return Pressable(
+                      label: '${t.name}，${t.artist}',
+                      selected: on,
+                      scale: 0.98,
+                      onTap: () => player.jump(i),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          children: [
+                            Cover(t.cover, size: 42, radius: radiusTile),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    t.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: on ? look.accent : look.text, fontSize: 15, fontWeight: FontWeight.w600),
+                                  ),
+                                  Text(
+                                    t.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: look.faint, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
       );
     },
   ).whenComplete(row.dispose);
@@ -521,41 +664,50 @@ class PlayingGround extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: player,
-        builder: (_, _) {
-          final url = player.track?.cover ?? '';
-          return FutureBuilder<Color>(
-            future: url.isEmpty ? null : tintOf(url),
-            initialData: const Color(0xFF3A3A44),
-            builder: (_, tint) {
-              final c = tint.data!;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 600),
-                color: c,
-                child: Stack(fit: StackFit.expand, children: [
-                  if (url.isNotEmpty)
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 600),
-                      child: RepaintBoundary(
-                        key: ValueKey(url),
-                        child: Opacity(
-                          opacity: 0.5,
-                          child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.clamp),
-                            child: SizedBox.expand(child: Image.network(sized(url, 160), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox())),
+    listenable: player,
+    builder: (_, _) {
+      final url = player.track?.cover ?? '';
+      return FutureBuilder<Color>(
+        future: url.isEmpty ? null : tintOf(url),
+        initialData: const Color(0xFF3A3A44),
+        builder: (_, tint) {
+          final c = tint.data!;
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 600),
+            color: c,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (url.isNotEmpty)
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 600),
+                    child: RepaintBoundary(
+                      key: ValueKey(url),
+                      child: Opacity(
+                        opacity: 0.5,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(sigmaX: 60, sigmaY: 60, tileMode: TileMode.clamp),
+                          child: SizedBox.expand(
+                            child: Image.network(sized(url, 160), fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, _, _) => const SizedBox()),
                           ),
                         ),
                       ),
                     ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.withValues(alpha: 0.25), Color.lerp(c, const Color(0xFF000000), 0.45)!.withValues(alpha: 0.85)]),
+                  ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [c.withValues(alpha: 0.25), Color.lerp(c, const Color(0xFF000000), 0.45)!.withValues(alpha: 0.85)],
                     ),
                   ),
-                ]),
-              );
-            },
+                ),
+              ],
+            ),
           );
         },
       );
+    },
+  );
 }

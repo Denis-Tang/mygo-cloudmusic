@@ -30,7 +30,9 @@ Future<dynamic> kernel(String method, [Map<String, Object?> args = const {}]) as
 /// Network failures of the kernel read as Go writes them: say them plainly.
 String friendly(String error) {
   const network = ['dial tcp', 'no such host', 'timeout', 'Timeout', 'connection', 'EOF', 'unreachable'];
-  return network.any(error.contains) ? '网络不太顺畅，请稍后再试' : error;
+  if (network.any(error.contains)) return '网络不太顺畅，请稍后再试';
+  if (error.contains('VIP 播放权限')) return '会员歌曲，登录会员账号后可听';
+  return error.replaceFirst('当前内容无法完整播放：', '');
 }
 
 class Track {
@@ -47,12 +49,12 @@ class Track {
 
 class Playlist {
   Playlist(Map<String, dynamic> j)
-      : id = j['id'],
-        name = j['name'] ?? '',
-        cover = j['cover'] ?? '',
-        count = j['trackCount'] ?? 0,
-        liked = j['liked'] ?? false,
-        creator = j['creator'] ?? '';
+    : id = j['id'],
+      name = j['name'] ?? '',
+      cover = j['cover'] ?? '',
+      count = j['trackCount'] ?? 0,
+      liked = j['liked'] ?? false,
+      creator = j['creator'] ?? '';
   final int id;
   final String name, cover, creator;
   final int count;
@@ -67,11 +69,11 @@ class Word {
 
 class LyricLine {
   LyricLine(Map<String, dynamic> j)
-      : at = j['at'],
-        text = j['text'] ?? '',
-        trans = j['trans'] ?? '',
-        timed = j['timed'] ?? false,
-        words = [for (final w in j['words'] ?? const []) Word(w['t'], w['s'], w['e'])];
+    : at = j['at'],
+      text = j['text'] ?? '',
+      trans = j['trans'] ?? '',
+      timed = j['timed'] ?? false,
+      words = [for (final w in j['words'] ?? const []) Word(w['t'], w['s'], w['e'])];
   final int at;
   final String text, trans;
   final bool timed;
@@ -144,10 +146,7 @@ class Session extends ChangeNotifier {
 
 class PlayerState extends ChangeNotifier {
   PlayerState() {
-    const EventChannel('mygo/player/events').receiveBroadcastStream().listen(
-          (e) => _receive(jsonDecode(e as String)),
-          onError: (_) {},
-        );
+    const EventChannel('mygo/player/events').receiveBroadcastStream().listen((e) => _receive(jsonDecode(e as String)), onError: (_) {});
   }
 
   static const _channel = MethodChannel('mygo/player');
@@ -181,7 +180,7 @@ class PlayerState extends ChangeNotifier {
     shuffle = s['shuffle'];
     repeat = s['repeat'];
     level = s['level'];
-    error = s['error'];
+    error = friendly(s['error']);
     _position = s['position'];
     _since.reset();
     final ms = s['duration'] as int;
@@ -198,7 +197,9 @@ class PlayerState extends ChangeNotifier {
     if (id == null) return;
     List<LyricLine> got;
     try {
-      got = [for (final l in await kernel('lyrics', {'id': id}) ?? const []) LyricLine(l)];
+      got = [
+        for (final l in await kernel('lyrics', {'id': id}) ?? const []) LyricLine(l),
+      ];
     } on KernelError {
       got = [];
     }
@@ -221,7 +222,13 @@ class PlayerState extends ChangeNotifier {
     duration = tracks[at].duration;
     _loadLyrics();
     notifyListeners();
-    _do('play', jsonEncode({'tracks': [for (final t in tracks) t.json], 'index': at}));
+    _do(
+      'play',
+      jsonEncode({
+        'tracks': [for (final t in tracks) t.json],
+        'index': at,
+      }),
+    );
   }
 
   void toggle() {

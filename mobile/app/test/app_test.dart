@@ -23,7 +23,9 @@ Future<void> start(WidgetTester t, Size size) async {
   m.setMockMethodCallHandler(const MethodChannel('mygo/kernel'), (c) async {
     final ok = switch (c.method) {
       'daily' => [for (var i = 1; i <= 40; i++) song(i)],
-      'featured' => [for (var i = 1; i <= 12; i++) {'id': i, 'name': '歌单$i', 'cover': ''}],
+      'featured' => [
+        for (var i = 1; i <= 12; i++) {'id': i, 'name': '歌单$i', 'cover': ''},
+      ],
       'lyrics' => [],
       _ => null,
     };
@@ -47,14 +49,27 @@ Finder label(String s) => find.byWidgetPredicate((w) => w is Semantics && w.prop
 void main() {
   // The sung line is the last one begun, and none before the first.
   test('line at a time', () {
-    final lines = [for (final at in [1000, 2000, 2000, 5000]) LyricLine({'at': at})];
-    expect([for (final ms in [0, 1000, 1999, 2000, 4999, 9000]) lineAt(lines, ms)], [-1, 0, 0, 2, 2, 3]);
+    final lines = [
+      for (final at in [1000, 2000, 2000, 5000]) LyricLine({'at': at}),
+    ];
+    expect(
+      [
+        for (final ms in [0, 1000, 1999, 2000, 4999, 9000]) lineAt(lines, ms),
+      ],
+      [-1, 0, 0, 2, 2, 3],
+    );
   });
 
   // White text stays readable over any cover: its color is never light, and
   // plain covers and none do not break it.
   test('cover color is deep', () {
-    for (final px in [<int>[], [255, 255, 255, 255], [0, 0, 0, 255], [255, 240, 0, 255], [250, 200, 210, 255]]) {
+    for (final px in [
+      <int>[],
+      [255, 255, 255, 255],
+      [0, 0, 0, 255],
+      [255, 240, 0, 255],
+      [250, 200, 210, 255],
+    ]) {
       expect(mainColor(px).computeLuminance(), lessThan(0.19), reason: '$px');
     }
   });
@@ -86,11 +101,7 @@ void main() {
     await t.tap(label('播放每日推荐'));
     await t.pumpAndSettle();
     final bar = label('正在播放：歌1，歌手1');
-    for (final close in [
-      () => t.dragFrom(const Offset(195, 60), const Offset(0, 500)),
-      () => t.binding.handlePopRoute(),
-      () => t.tap(label('收起')),
-    ]) {
+    for (final close in [() => t.dragFrom(const Offset(195, 60), const Offset(0, 500)), () => t.binding.handlePopRoute(), () => t.tap(label('收起'))]) {
       await t.tap(bar);
       await t.pumpAndSettle();
       expect(find.byType(NowPlaying), findsOneWidget);
