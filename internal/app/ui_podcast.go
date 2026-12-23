@@ -269,7 +269,7 @@ func (a *app) programRow(c *ui.Context, d *podcastData, i int, cur *netease.Trac
 		ui.Box(c).Size(32, 32).Center().Children(func() {
 			if a.likedPrograms[pr.ID] || row.Hovered() {
 				tr := pr.Track(d.podcast)
-				a.likeButton(c.Key("like"), &tr, 15, p.muted).Transition(ui.ElementTransition{
+				a.likeButton(c.Key("like"), &tr, 15, p.muted, p.accent).Transition(ui.ElementTransition{
 					Duration: 140 * time.Millisecond,
 					Colors:   true,
 					Enter:    &ui.Motion{Scale: 0.85},

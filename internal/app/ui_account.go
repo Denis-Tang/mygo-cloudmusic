@@ -65,6 +65,7 @@ func (a *app) boot() {
 
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
+	a.accountReady = true
 	a.profile = prof
 	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
 	a.likedPrograms, a.askedPrograms = nil, nil
@@ -89,11 +90,13 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.loadMine(prof.UserID)
 }
 
+var qrKey = netease.QRKey
+
 func (a *app) openLogin() {
 	a.login = loginState{open: true, gen: a.login.gen + 1}
 	gen := a.login.gen
 	go func() {
-		key, err := netease.QRKey()
+		key, err := qrKey()
 		var code *qr.Code
 		if err == nil {
 			code, err = qr.Encode(netease.LoginURL(key), qr.M)

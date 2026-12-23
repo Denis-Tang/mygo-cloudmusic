@@ -40,6 +40,10 @@ const commentPage = 30
 func (a *app) commentsFor(tr *netease.Track) *commentState {
 	cs := &a.comments
 	if cs.track != tr.ID {
+		if tr.ID <= 0 && tr.ProgramID == 0 {
+			*cs = commentState{track: tr.ID, loaded: true}
+			return cs
+		}
 		*cs = commentState{track: tr.ID, thread: tr.Thread()}
 		a.loadComments()
 	}

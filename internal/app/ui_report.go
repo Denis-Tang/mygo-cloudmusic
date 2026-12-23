@@ -12,14 +12,13 @@ import (
 
 // Festive New Year color palette for the pre-Spring-Festival annual report.
 var (
-	reportCrimson = ui.Hex("#B8232E")
-	reportAmber   = ui.Hex("#F2B866")
-	reportGold    = ui.Hex("#FFE2A8")
-	reportInk     = ui.RGB(255, 248, 240)
-	reportMuted   = ui.RGBA(255, 236, 218, 0.72)
-	reportFaint   = ui.RGBA(255, 236, 218, 0.45)
-	reportCardBG  = ui.RGBA(255, 244, 232, 0.08)
-	reportCardEd  = ui.RGBA(255, 224, 178, 0.18)
+	reportAmber  = ui.Hex("#F2B866")
+	reportGold   = ui.Hex("#FFE2A8")
+	reportInk    = ui.RGB(255, 248, 240)
+	reportMuted  = ui.RGBA(255, 236, 218, 0.72)
+	reportFaint  = ui.RGBA(255, 236, 218, 0.45)
+	reportCardBG = ui.RGBA(255, 244, 232, 0.08)
+	reportCardEd = ui.RGBA(255, 224, 178, 0.18)
 )
 
 // homeCampaignBanner draws a restrained, dismissible festive entry banner at
@@ -29,18 +28,20 @@ func (a *app) homeCampaignBanner(c *ui.Context) {
 	if !show || camp == nil {
 		return
 	}
+	accent, _ := accentColors(a.settings.AccentColor, true)
+	base := ui.Hex("#161416")
 	card := ui.Box(c.Key("annual-campaign-banner")).Margin(0, 0, 18, 0).Radius(radiusCard).Clip().
 		Border(1, ui.RGBA(242, 184, 102, 0.35)).
 		Draw(func(p *ui.Painter, r ui.Rect) {
 			p.FillGradient(r, ui.LinearGradient{
 				Angle: 125,
 				Stops: []ui.GradientStop{
-					{At: 0, Color: ui.Hex("#2C1016")},
-					{At: 0.65, Color: ui.Hex("#4A141E")},
-					{At: 1, Color: ui.Hex("#2F1612")},
+					{At: 0, Color: base.Mix(accent, 0.10)},
+					{At: 0.65, Color: base.Mix(accent, 0.22)},
+					{At: 1, Color: base.Mix(reportAmber, 0.08)},
 				},
 			}, radiusCard)
-			softGlowOrb(p, r.X+r.W*0.86, r.Y+r.H*0.35, r.H*0.7, ui.RGBA(230, 68, 72, 0.35))
+			softGlowOrb(p, r.X+r.W*0.86, r.Y+r.H*0.35, r.H*0.7, accent.Alpha(0.35))
 			softGlowOrb(p, r.X+r.W*0.16, r.Y+r.H*0.95, r.H*0.55, ui.RGBA(242, 184, 102, 0.20))
 		})
 	card.Children(func() {
@@ -99,12 +100,13 @@ func (a *app) sidebarCampaignItem(c *ui.Context) {
 	b := ui.ButtonBase(c.Key("sidebar-annual-report")).Label(camp.Title).
 		Width(a.sidebarRowWidth()).Height(42).Margin(4, 0, 0, 0).PaddingX(12).Gap(11).Radius(radiusRow).
 		AlignItems(ui.Center).Justify(ui.Start).Shrink(0).FocusRing(false)
-	bg := ui.RGBA(184, 35, 46, 0.14)
+	accent := a.pal.accent
+	bg := accent.Alpha(0.14)
 	if b.Hovered() {
-		bg = ui.RGBA(184, 35, 46, 0.24)
+		bg = accent.Alpha(0.24)
 	}
 	b.Background(b.AnimateColor("bg", bg, hoverFade)).Border(1, ui.RGBA(242, 184, 102, 0.28)).Children(func() {
-		ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportCrimson)
+		ui.Icon(c, iconSparkle).Size(20, 20).TextColor(accent)
 		ui.Text(c, camp.Title).FontSize(sideFont(13)).FontWeight(600).TextColor(a.pal.text).Grow(1).Shrink(1).MinWidth(0).SingleLine()
 	})
 	if b.Clicked() {
@@ -125,8 +127,10 @@ func (a *app) annualReportLayer(c *ui.Context) {
 
 	layer.OnShortcut(0, ui.KeyEscape, a.closeAnnualReport)
 	layer.OnShortcut(0, ui.KeyRight, a.reportNext)
-	layer.OnShortcut(0, ui.KeyEnter, a.reportNext)
 	layer.OnShortcut(0, ui.KeyLeft, a.reportPrev)
+	// Put Enter on the window so focused buttons inside the report handle Enter
+	// themselves while unfocused slides still advance on Enter.
+	c.OnShortcut(0, ui.KeyEnter, a.reportNext)
 
 	slide := a.reportSlide
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -139,6 +143,9 @@ func (a *app) annualReportLayer(c *ui.Context) {
 		if c.TitleBar().Left > 0 || windowControlsRight(c) > 0 {
 			topPad = topBar(c) + 8
 		}
+		// Frameless top drag strip placed behind the chrome so the window stays
+		// draggable while the annual report covers the main top bar.
+		ui.Box(c.Key("report-drag")).Absolute().Top(0).Left(0).Right(0).Height(max(topPad, topBar(c))).DragWindow()
 		ui.Column(c).Fill().Padding(topPad, 40, 28, 40).Gap(20).Children(func() {
 			a.reportTopChrome(c)
 			ui.Box(c).Grow(1).MinHeight(0).Center().Children(func() {
@@ -380,8 +387,8 @@ func (a *app) reportSlideOverview(c *ui.Context, rep *report.Report) {
 		if rep.FirstPlay != nil {
 			ui.Row(c).Padding(16, 20).Radius(radiusCard).Background(reportCardBG).Border(1, reportCardEd).
 				AlignItems(ui.Center).Gap(14).Children(func() {
-				ui.Icon(c, iconNote).Size(22, 22).TextColor(reportAmber)
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Icon(c, iconNote).Size(22, 22).TextColor(reportAmber).Shrink(0)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s %s · 这一年在本客户端听的第一首歌", rep.FirstPlay.Date, rep.FirstPlay.Clock)).
 						FontSize(12.5).TextColor(reportFaint)
 					ui.Text(c, fmt.Sprintf("《%s》— %s", rep.FirstPlay.Track.Name, rep.FirstPlay.Track.Artist)).
@@ -537,8 +544,8 @@ func (a *app) reportSlideClock(c *ui.Context, rep *report.Report) {
 			ln := rep.LatestNightPlay
 			ui.Row(c).Padding(16, 20).Radius(radiusCard).Background(reportCardBG).Border(1, reportCardEd).
 				AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportGold)
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportGold).Shrink(0)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, fmt.Sprintf("这一年有 %d 次深夜听歌 · 最晚的一次在 %s 凌晨 %s", rep.LateNightCount, ln.Date, ln.Clock)).
 						FontSize(13).TextColor(reportAmber)
 					ui.Text(c, fmt.Sprintf("那天陪你到深夜的是《%s》— %s", ln.Track.Name, ln.Track.Artist)).

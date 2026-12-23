@@ -63,6 +63,23 @@ func TestSongURLResponse(t *testing.T) {
 	}
 }
 
+// SongURL used to reject MP4 audio before the player could inspect its codec.
+func TestSongURLMP4(t *testing.T) {
+	old := http.DefaultTransport
+	defer func() { http.DefaultTransport = old }()
+	deviceOnce.Do(func() { deviceID = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123" })
+	for _, typ := range []string{"mp4", "M4A"} {
+		http.DefaultTransport = streamTransport(func(*http.Request) (*http.Response, error) {
+			body := `{"code":200,"data":[{"url":"https://example.com/song","type":"` + typ + `","level":"exhigh"}]}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
+		})
+		st, err := SongURL(1, "lossless")
+		if err != nil || st.Type != strings.ToLower(typ) || st.Level != "exhigh" {
+			t.Errorf("%s: stream %+v, error %v", typ, st, err)
+		}
+	}
+}
+
 func TestPlayableFollowsPrivilege(t *testing.T) {
 	tracks := []Track{{ID: 1, Fee: 1}, {ID: 2, Fee: 8}, {ID: 3, Fee: 8}, {ID: 4, Fee: 1}}
 	if tracks[0].Playable() || !tracks[1].Playable() {

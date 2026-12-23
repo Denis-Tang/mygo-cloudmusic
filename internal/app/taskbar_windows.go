@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log"
 	"math"
 	"strings"
 	"syscall"
@@ -67,6 +68,7 @@ const (
 	thbTooltip              = 0x4
 	thbFlags                = 0x8
 	thbfEnabled             = 0x0
+	thbfHidden              = 0x8
 	wmCommand               = 0x0111
 )
 
@@ -128,6 +130,7 @@ type taskbarControls struct {
 	state         taskbarState
 	iconSize      int
 	icons         taskbarIcons
+	appIcon       appWindowIcons
 	mainTitle     string
 	mainTitled    bool
 	proxyTitle    string
@@ -421,9 +424,17 @@ func (t *taskbarControls) apply(playing, liked bool) bool {
 }
 
 func (t *taskbarControls) clear() {
+	// ITaskbarList3::ThumbBarAddButtons may only be called once per window;
+	// hide the existing buttons via ThumbBarUpdateButtons so later playback
+	// can re-enable them cleanly.
 	if target := t.barTarget(); t.list != 0 && target != 0 && t.added {
-		taskbarCOM(t.list, taskbarAddButtons, target, 0, 0)
-		t.added = false
+		buttons := make([]taskbarButton, 4)
+		for i := range buttons {
+			buttons[i].Mask = thbFlags
+			buttons[i].ID = uint32(i + 1)
+			buttons[i].Flags = thbfHidden
+		}
+		taskbarSubmitButtons(t.list, target, true, buttons)
 	}
 	t.state = taskbarState{}
 }
@@ -475,6 +486,7 @@ func (t *taskbarControls) close() {
 	t.clear()
 	t.unregisterTab()
 	t.thumb.close()
+	t.appIcon.close(t.hwnd)
 	if t.list != 0 {
 		taskbarCOM(t.list, taskbarListRelease)
 		t.list = 0
@@ -513,6 +525,11 @@ func (t *taskbarControls) handleMessage(msg, wParam, lParam uintptr) bool {
 			t.unregisterTab()
 		} else {
 			t.refresh()
+		}
+	case msg == wmDPIChanged && t.appIcon.png != nil:
+		// The new horizontal DPI is in the low word of WM_DPICHANGED.
+		if err := t.setAppIcon(t.appIcon.png, wParam&0xffff); err != nil {
+			log.Println("app icon:", err)
 		}
 	case taskbarButtonCreatedMsg != 0 && uint32(msg) == taskbarButtonCreatedMsg:
 		// Explorer may already have a tab registered by WM_SHOWWINDOW.

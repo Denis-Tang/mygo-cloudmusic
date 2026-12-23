@@ -401,3 +401,38 @@ func TestLikeCurrent(t *testing.T) {
 		t.Fatalf("episode liked %v, its audio %v", a.likedPrograms[3], a.liked[13])
 	}
 }
+
+// Local and Bilibili tracks (negative IDs) ignore like actions without calling
+// NetEase, hide the like heart in Now Playing, and route collect to the local picker.
+func TestLocalTrackIgnoresLikeAndRoutesCollect(t *testing.T) {
+	called := false
+	likeSong = func(int64, bool) error {
+		called = true
+		return nil
+	}
+	defer func() { likeSong = netease.Like }()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &netease.Profile{UserID: 1}
+	a.pl.Cue([]netease.Track{{ID: -99, Name: "本地曲目", Duration: 180000}})
+	a.likeCurrent()
+	if called || a.toast != "" {
+		t.Fatalf("local track triggered likeSong=%v toast=%q", called, a.toast)
+	}
+
+	a.nowPlaying = true
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find("喜欢"); ok {
+		t.Fatal("Now Playing showed NetEase like heart for a local track")
+	}
+	if err := tt.Click("添加到歌单"); err != nil {
+		t.Fatalf("click local collect button in Now Playing: %v", err)
+	}
+	if !a.plAdding.open || a.plAdding.track.ID != -99 {
+		t.Fatalf("plAdding = %+v, want open for track -99", a.plAdding)
+	}
+}

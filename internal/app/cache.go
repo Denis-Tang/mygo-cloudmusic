@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 
@@ -47,17 +48,35 @@ func (a *app) measureCache() {
 }
 
 func (a *app) clearCache() {
-	// The whole sound of a video kept for its stretches goes with it.
-	if dir, err := biliAudioDir(); err == nil {
-		os.RemoveAll(dir)
+	// Drop cached whole-video audio references on the main thread and remove
+	// the files off the UI thread alongside the NetEase song cache.
+	biliDir, biliErr := biliAudioDir()
+	if biliErr == nil && biliDir != "" {
+		cleanBase := filepath.Clean(biliDir)
+		cleanPrefix := cleanBase + string(filepath.Separator)
+		for id, loc := range a.biliLocals {
+			if loc.File == "" {
+				continue
+			}
+			cleanFile := filepath.Clean(loc.File)
+			if cleanFile == cleanBase || strings.HasPrefix(cleanFile, cleanPrefix) {
+				delete(a.biliLocals, id)
+			}
+		}
 	}
-	if cache := a.pl.Cache; cache != nil {
+	cache := a.pl.Cache
+	if cache != nil {
 		a.cacheUsed = 0
-		go func() {
+	}
+	go func() {
+		if biliErr == nil && biliDir != "" {
+			_ = os.RemoveAll(biliDir)
+		}
+		if cache != nil {
 			cache.Clear()
 			a.measureCache()
-		}()
-	}
+		}
+	}()
 }
 
 // cacheUsage says how much the cache takes, once measured.

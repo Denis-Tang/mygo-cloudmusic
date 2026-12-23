@@ -9,7 +9,10 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-var collectAlbum = netease.CollectAlbum
+var (
+	collectAlbum    = netease.CollectAlbum
+	collectedAlbums = netease.CollectedAlbums
+)
 
 // The page of the listener's collected albums, as the sidebar's 我的收藏
 // opens it: the covers the listener keeps, the last collected first.
@@ -17,13 +20,13 @@ var collectAlbum = netease.CollectAlbum
 // loadCollected asks for the albums collected, once; it runs on a
 // goroutine and answers on the main thread's posts.
 func (a *app) loadCollected() {
-	if a.collectedLoaded || a.collectedLoading {
+	if a.profile == nil || a.collectedLoaded || a.collectedLoading {
 		return
 	}
 	a.collectedLoading, a.collectedErr = true, ""
 	profile := a.profile
 	go func() {
-		albums, err := netease.CollectedAlbums()
+		albums, err := collectedAlbums()
 		a.post(func() {
 			if a.profile != profile {
 				return
@@ -42,7 +45,7 @@ func (a *app) loadCollected() {
 // collectedPage shows what the listener keeps: the albums collected, the
 // playlists of the site collected, and the Bilibili playlists kept here.
 func (a *app) collectedPage(c *ui.Context) {
-	if a.collectedErr == "" {
+	if a.profile != nil && a.collectedErr == "" {
 		a.loadCollected()
 	}
 	sub := []string{"收藏的专辑", "收藏的歌单", "收藏的哔哩哔哩歌单"}[a.collectedTab]
@@ -58,6 +61,13 @@ func (a *app) collectedPage(c *ui.Context) {
 				a.collectedBiliPlaylists(c)
 			default:
 				switch {
+				case a.profile == nil:
+					ui.Column(c).AlignItems(ui.Center).Padding(56, 0).Gap(14).Children(func() {
+						ui.Text(c, "登录后查看收藏的专辑").FontSize(15).TextColor(a.pal.muted)
+						if accentButton(c.Key("collected-login"), "扫码登录").Clicked() {
+							a.openLogin()
+						}
+					})
 				case a.collectedErr != "":
 					a.centered(c, a.collectedErr, a.loadCollected)
 				case a.collectedLoaded && len(a.collected) == 0:
@@ -76,6 +86,15 @@ func (a *app) collectedPage(c *ui.Context) {
 
 // collectedPlaylists lists the playlists of the site the listener keeps.
 func (a *app) collectedPlaylists(c *ui.Context) {
+	if a.profile == nil {
+		ui.Column(c).AlignItems(ui.Center).Padding(56, 0).Gap(14).Children(func() {
+			ui.Text(c, "登录后查看收藏的歌单").FontSize(15).TextColor(a.pal.muted)
+			if accentButton(c.Key("collected-pl-login"), "扫码登录").Clicked() {
+				a.openLogin()
+			}
+		})
+		return
+	}
 	if len(a.saved) == 0 {
 		a.empty(c, "还没有收藏的歌单")
 		return

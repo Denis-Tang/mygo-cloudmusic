@@ -9,6 +9,9 @@ import "github.com/egoist/mygo/ui"
 // leak back into ui_settings.go.
 var appearanceSettingFields = []string{
 	"Appearance",
+	"AccentColor",
+	"ClassicIcon",
+	"IconColor",
 	"PlaylistBackdrop",
 	"TopEdgeStyle",
 }
@@ -28,7 +31,7 @@ func (a *app) appearanceDialog(c *ui.Context) {
 	// A lighter scrim keeps the main canvas legible around the edges while
 	// switching theme, cover backdrop, or scrolling top-edge styles.
 	appDialog(c, "appearance", &a.appearanceOpen, ui.RGBA(0, 0, 0, 0.24), func(panel ui.Element) {
-		panel.Width(min(580, w-48)).Height(min(430, h-64)).Radius(radiusPanel).Clip().
+		panel.Width(min(580, w-48)).Height(min(610, h-64)).Radius(radiusPanel).Clip().
 			Background(p.sidebar).Border(1, p.hairline).Label("界面").
 			Focusable().AutoFocus().FocusRing(false).
 			Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.36))
@@ -71,6 +74,19 @@ func (a *app) appearanceView(c *ui.Context) {
 					a.changed()
 				}
 			})
+			colorPicker(c, p, "主题色", accentOptions, &s.AccentColor, a.changed)
+			settingsRow(c, p, "应用图标", "", func() {
+				i, mark := 0, iconLogo
+				if s.ClassicIcon {
+					i, mark = 1, iconClassicLogo
+				}
+				ui.Icon(c, mark).Size(24, 24).TextColor(s.iconTint(p.dark))
+				if segmented(c.Key("app-icon-style"), &i, "还原号", "经典唱片") {
+					s.ClassicIcon = i == 1
+					a.iconChanged()
+				}
+			})
+			colorPicker(c, p, "图标颜色", iconColorOptions, &s.IconColor, a.iconChanged)
 			settingsRow(c, p, "歌单封面背景", "在歌单、每日推荐、专辑和哔哩哔哩歌单顶部柔和显示虚化封面背景", func() {
 				if ui.Switch(c.Key("playlist-backdrop"), &s.PlaylistBackdrop).Label("歌单封面背景").Changed() {
 					a.changed()
@@ -90,6 +106,42 @@ func (a *app) appearanceView(c *ui.Context) {
 					a.changed()
 				}
 			})
+		})
+	})
+}
+
+func (a *app) iconChanged() {
+	a.changed()
+	if a.win != nil {
+		a.applyAppIcon()
+	}
+}
+
+func colorPicker(c *ui.Context, p palette, label string, options []accentOption, id *string, changed func()) {
+	current := paletteOption(options, *id)
+	settingsRow(c, p, label, "", func() {
+		ui.Text(c, current.label).FontSize(13).TextColor(p.muted)
+		ui.Row(c).Children(func() {
+			for _, option := range options {
+				color, ink := option.colors(p.dark)
+				selected := current.id == option.id
+				name := label + "：" + option.label
+				b := roundButton(c.Key(name), 19, ink, name).Tooltip(option.label).Checked(selected)
+				if selected {
+					b.Border(1.5, color)
+				}
+				b.Children(func() {
+					ui.Box(c).Size(25, 25).Radius(radiusPill).Background(color).Center().Children(func() {
+						if selected {
+							ui.Icon(c, iconCheck).Size(17, 17).TextColor(ink)
+						}
+					})
+				})
+				if b.Clicked() && !selected {
+					*id = option.id
+					changed()
+				}
+			}
 		})
 	})
 }

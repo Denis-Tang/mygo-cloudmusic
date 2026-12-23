@@ -166,7 +166,14 @@ func (a *app) classifyTrack(tr *netease.Track) (source, key string, trackID, pro
 		source = history.SourceBili
 		mode = "bili"
 		if v, ok := a.biliVideos[tr.ID]; ok && v.Bvid != "" {
-			key = "bili:" + v.Bvid
+			switch {
+			case tr.ID <= -int64(biliSliceBase):
+				key = fmt.Sprintf("bili:%s#%d", v.Bvid, -tr.ID)
+			case v.CID > 0:
+				key = fmt.Sprintf("bili:%s:%d", v.Bvid, v.CID)
+			default:
+				key = "bili:" + v.Bvid
+			}
 		} else {
 			key = fmt.Sprintf("bili:%d", -tr.ID)
 		}
@@ -297,6 +304,11 @@ func (a *app) clearHistory() {
 		return
 	}
 	a.historyClearOpen = false
+	if a.tracker != nil {
+		a.tracker.Reset()
+	}
+	a.reportGen++
+	a.reportLoading = false
 	st := a.playHistory
 	a.reportData = nil
 	a.historyStats = history.Stats{Available: true}

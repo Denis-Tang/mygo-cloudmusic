@@ -423,7 +423,7 @@ func (a *app) playerBar(c *ui.Context) {
 			}
 
 			if tr == nil || tr.ID > 0 {
-				a.likeButton(c.Key("like"), tr, 20, p.muted).Margin(0, 0, 0, 4).Shrink(0)
+				a.likeButton(c.Key("like"), tr, 20, p.muted, p.accent).Margin(0, 0, 0, 4).Shrink(0)
 			}
 		})
 

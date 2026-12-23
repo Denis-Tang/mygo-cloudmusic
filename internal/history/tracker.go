@@ -37,6 +37,7 @@ type Snapshot struct {
 type activePass struct {
 	snap       Snapshot
 	startedAt  time.Time
+	hasPlayed  bool
 	listened   time.Duration
 	maxPos     time.Duration
 	lastPos    time.Duration
@@ -87,6 +88,11 @@ func (t *Tracker) SetEnabled(enabled bool) {
 	}
 }
 
+// Reset drops any in-progress listening pass without writing it to disk.
+func (t *Tracker) Reset() {
+	t.cur = nil
+}
+
 // Enabled reports whether local history recording is currently enabled.
 func (t *Tracker) Enabled() bool { return t.enabled }
 
@@ -97,6 +103,9 @@ func (t *Tracker) Update(snap Snapshot) {
 	}
 	now := t.now()
 	if !snap.HasTrack || snap.TrackKey == "" {
+		if t.cur != nil {
+			t.accumulate(now, t.cur.lastPos, false)
+		}
 		t.flushCurrent()
 		return
 	}
@@ -114,18 +123,6 @@ func (t *Tracker) Update(snap Snapshot) {
 		return
 	}
 
-	// Detect single-track repeat / explicit replay from the start after a
-	// qualified listen on the same track.
-	if t.cur.wasPlaying && snap.Playing &&
-		t.cur.lastPos >= 20*time.Second &&
-		snap.Position <= 5*time.Second &&
-		t.qualified(t.cur) {
-		t.accumulate(now, t.cur.lastPos, false)
-		t.flushCurrent()
-		t.startPass(snap, now)
-		return
-	}
-
 	// Keep metadata fresh (e.g. duration or cover resolved after initial cue).
 	if snap.Duration > 0 {
 		t.cur.snap.Duration = snap.Duration
@@ -137,7 +134,32 @@ func (t *Tracker) Update(snap Snapshot) {
 		t.cur.snap.Mode = snap.Mode
 	}
 
+	// Detect single-track repeat or explicit replay from the start after a
+	// qualified listen (including short tracks and post-pause/post-end replays).
+	thr := thresholdFor(t.cur.snap.Duration)
+	rewindFrom := min(20*time.Second, thr)
+	startWin := 5 * time.Second
+	if d := t.cur.snap.Duration; d > 0 && d/4 < startWin {
+		startWin = max(time.Second, d/4)
+	}
+	if snap.Playing &&
+		t.cur.lastPos >= rewindFrom &&
+		snap.Position <= startWin &&
+		t.cur.listened+t.pendingDelta(now) >= thr {
+		t.accumulate(now, t.cur.lastPos, false)
+		t.flushCurrent()
+		t.startPass(snap, now)
+		return
+	}
+
 	t.accumulate(now, snap.Position, snap.Playing)
+
+	// Flush right away when a track naturally reaches its end and stops so a
+	// later replay of the same track starts a fresh listen.
+	if !snap.Playing && t.cur != nil && t.cur.snap.Duration > 0 &&
+		snap.Position >= t.cur.snap.Duration && t.qualified(t.cur) {
+		t.flushCurrent()
+	}
 }
 
 // Flush finalizes the active listening pass if it met the effective threshold.
@@ -158,6 +180,7 @@ func (t *Tracker) startPass(snap Snapshot, now time.Time) {
 	t.cur = &activePass{
 		snap:       snap,
 		startedAt:  now,
+		hasPlayed:  snap.Playing,
 		maxPos:     snap.Position,
 		lastPos:    snap.Position,
 		lastTickAt: now,
@@ -165,20 +188,31 @@ func (t *Tracker) startPass(snap Snapshot, now time.Time) {
 	}
 }
 
+func (t *Tracker) pendingDelta(now time.Time) time.Duration {
+	p := t.cur
+	if p == nil || !p.wasPlaying {
+		return 0
+	}
+	d := now.Sub(p.lastTickAt)
+	if d <= 0 || d > MaxTickGap {
+		return 0
+	}
+	return d
+}
+
 func (t *Tracker) accumulate(now time.Time, pos time.Duration, playing bool) {
 	p := t.cur
 	if p == nil {
 		return
 	}
-	if p.wasPlaying {
-		wallDelta := now.Sub(p.lastTickAt)
-		if wallDelta > 0 {
-			if wallDelta > MaxTickGap {
-				// System sleep or stalled timer: do not count the gap.
-				wallDelta = 0
-			}
-			p.listened += wallDelta
-		}
+	if d := t.pendingDelta(now); d > 0 {
+		p.listened += d
+	}
+	if !p.hasPlayed && playing {
+		// A track cued in paused state (e.g. restored at startup) gets its
+		// start timestamp when playback actually begins.
+		p.startedAt = now
+		p.hasPlayed = true
 	}
 	if pos > p.maxPos {
 		p.maxPos = pos
@@ -188,13 +222,10 @@ func (t *Tracker) accumulate(now time.Time, pos time.Duration, playing bool) {
 	p.wasPlaying = playing
 }
 
-func (t *Tracker) qualified(p *activePass) bool {
-	if p == nil || p.listened <= 0 {
-		return false
-	}
+func thresholdFor(dur time.Duration) time.Duration {
 	threshold := MinListenDuration
-	if p.snap.Duration > 0 && p.snap.Duration < 2*MinListenDuration {
-		half := p.snap.Duration / 2
+	if dur > 0 && dur < 2*MinListenDuration {
+		half := dur / 2
 		if half < MinShortListenDuration {
 			half = MinShortListenDuration
 		}
@@ -202,7 +233,14 @@ func (t *Tracker) qualified(p *activePass) bool {
 			threshold = half
 		}
 	}
-	return p.listened >= threshold
+	return threshold
+}
+
+func (t *Tracker) qualified(p *activePass) bool {
+	if p == nil || p.listened <= 0 {
+		return false
+	}
+	return p.listened >= thresholdFor(p.snap.Duration)
 }
 
 func (t *Tracker) flushCurrent() {
@@ -238,7 +276,9 @@ func (t *Tracker) flushCurrent() {
 		Mode:       p.snap.Mode,
 	}
 	if t.store != nil {
-		_ = t.store.Append(ev)
+		if err := t.store.Append(ev); err != nil {
+			return
+		}
 	}
 	if t.onWrite != nil {
 		t.onWrite(ev)
