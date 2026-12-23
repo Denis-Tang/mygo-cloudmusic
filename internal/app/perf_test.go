@@ -11,6 +11,23 @@ import (
 	"netease-music-mygo/internal/report"
 )
 
+// A settled home page must neither schedule continuous redraws nor reload its covers after a long idle.
+func TestHomeIdleFrameBudget(t *testing.T) {
+	a, tt := loadHomeCovers(t, homeCoverDir(t, 260), 260)
+	// The logo's deliberate Painter.After timer is not a continuous frame request.
+	tt.Advance(time.Second)
+	tt.Frame()
+	now := a.art.asked.Add(artKeep + time.Minute)
+	a.art.now = func() time.Time { return now }
+	for i := range 60 {
+		tt.Advance(time.Second / 60)
+		tt.Frame()
+		if tt.FramePending() || len(a.art.busy) != 0 || a.crashed != "" {
+			t.Fatalf("idle frame %d: pending=%t, reloads=%d, crash=%q", i, tt.FramePending(), len(a.art.busy), a.crashed)
+		}
+	}
+}
+
 // playingApp is an app playing a track with lyrics, at a position the test
 // sets with pl.Seek, and the number of times its view was built.
 func playingApp() (*app, *ui.Tester, *int) {
