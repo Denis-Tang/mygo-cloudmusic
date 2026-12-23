@@ -25,9 +25,12 @@ jobs:
         run: |
           go vet ./...
           GOOS=windows go vet ./...
+          go tool mygo vet .
       - name: Test
         run: go test ./internal/... -skip '^TestNotch'
       - name: Drawer 120 FPS drag gate
         run: go test ./internal/app -count=1 -v -run '^TestNowPlayingDrawerDrag.*Gate$'
+      - name: Verify GPU renderer patch
+        run: go run ./scripts/gpu test ./internal/app -run '^TestNowPlayingTimerBudget$'
       - name: Cross-compile Windows tests
         run: GOOS=windows go test -c ./internal/app -o /dev/null
