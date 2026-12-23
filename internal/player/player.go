@@ -131,6 +131,7 @@ func New(post func(func())) *Player {
 	audio.SetLatency(audio.LatencyPlayback)
 	// The media keys, and the controls of Control Center.
 	nowPlayingOnCommand(func(cmd mygo.MediaCommand, pos time.Duration) {
+		p.traceState(mediaAction(cmd))
 		switch cmd {
 		case mygo.MediaPlay, mygo.MediaPause:
 			if (cmd == mygo.MediaPlay) != p.playing {
@@ -225,6 +226,7 @@ func (p *Player) announce(t *netease.Track, artwork []byte) {
 }
 
 func (p *Player) ended() {
+	p.traceState("end")
 	p.atEnd = true
 	if !p.playing {
 		p.sync()
@@ -529,6 +531,7 @@ func (p *Player) Jump(i int) {
 
 // TogglePlay pauses, fading out, or plays, fading in.
 func (p *Player) TogglePlay() {
+	defer p.traceState("toggle-result")
 	if p.out == nil {
 		switch {
 		case p.loading:
@@ -741,6 +744,8 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 		p.loadSkipping((at+1)%len(p.order), skipped+1, play, 0, skip)
 		return
 	}
+	traceLoad(p.gen+1, "event=load from=%s same_track=%t play=%t start_ms=%d previous_playing=%t previous_ready=%t skipped=%d",
+		loadOrigin(), p.track != nil && p.track.ID == t.ID, play, from.Milliseconds(), p.playing, p.out != nil, skipped)
 	p.stop()
 	p.gen++
 	gen := p.gen
@@ -772,10 +777,12 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 	if p.Changed != nil {
 		p.Changed()
 	}
-	fail := func(err error, skipTrack bool) {
+	fail := func(err error, cause string, skipTrack bool) {
 		p.loading = false
+		advance := skip && skipTrack && skipped+1 < len(p.order)
+		diag.Errorf("playback pid=%d gen=%d id=%d event=failed cause=%s skip=%t", os.Getpid(), gen, t.ID, cause, advance)
 		p.err = playbackMessage(err)
-		if skip && skipTrack && skipped+1 < len(p.order) {
+		if advance {
 			p.loadSkipping((p.at+1)%len(p.order), skipped+1, p.playing, 0, skip)
 			return
 		}
@@ -784,15 +791,14 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 	}
 	switch {
 	case blocked:
-		fail(errors.New("这首歌已被过滤"), false)
+		fail(errors.New("这首歌已被过滤"), "filtered", false)
 		return
 	case t.ID < 0 && !onDisk && !remote:
 		// A track of another source whose information is gone, as one of
 		// Bilibili's is after a restart: it says so rather than asking
 		// NetEase for an ID it never had.
 		err := errors.New("这首歌的信息已过期，请重新搜索")
-		diag.Errorf("track %d (%s): %v", t.ID, t.Name, err)
-		fail(err, true)
+		fail(err, "missing-source", true)
 		return
 	}
 	p.refill()
@@ -858,18 +864,18 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 	}
 	loadAsync(func() {
 		defer diag.Recover("player-open")
-		info, s, err := openTrack(p, t, level, loc, onDisk, rem, remote)
+		info, s, err := openTrack(p, gen, t, level, loc, onDisk, rem, remote)
 		p.post(func() {
 			if gen != p.gen {
+				traceLoad(gen, "event=discard current_gen=%d", p.gen)
 				if s != nil {
 					s.Close()
 				}
 				return
 			}
 			if err != nil {
-				diag.Errorf("play %d (%s): %v", t.ID, t.Name, err)
 				// Automatic advance skips unavailable songs, never network or decoder errors.
-				fail(err, errors.Is(err, netease.ErrUnavailable))
+				fail(err, failureKind(err), errors.Is(err, netease.ErrUnavailable))
 				return
 			}
 			p.loading = false
@@ -892,6 +898,7 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 				p.out.Play()
 				p.fade.fade(1, fadeIn, nil)
 			}
+			p.traceState("ready")
 			p.sync()
 		})
 	})
@@ -916,8 +923,9 @@ func playbackMessage(err error) string {
 // open opens track t's audio at level: kept in the cache, or else
 // streamed into it, and kept once it has all come in. A track on this
 // machine is played from its file, which the cache leaves alone.
-func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem Remote, remote bool) (*netease.Stream, stream, error) {
+func (p *Player) open(gen int, t netease.Track, level string, loc Local, onDisk bool, rem Remote, remote bool) (*netease.Stream, stream, error) {
 	if remote {
+		traceLoad(gen, "event=open source=remote")
 		got, err := resolved(rem)
 		if err != nil {
 			return nil, nil, err
@@ -938,6 +946,7 @@ func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem
 		return st, s, nil
 	}
 	if onDisk {
+		traceLoad(gen, "event=open source=local")
 		f, err := os.Open(loc.File)
 		if err != nil {
 			return nil, nil, err
@@ -958,6 +967,7 @@ func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem
 	dl, info, ok := p.Cache.lookup(t.ID, level)
 	var firstErr error
 	for {
+		traceLoad(gen, "event=open source=netease requested=%q cache_hit=%t fallback=%t", traceLevel(level), ok, firstErr != nil)
 		if !ok {
 			var err error
 			info, err = songURL(t.ID, level)
@@ -969,8 +979,10 @@ func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem
 			}
 			dl = p.Cache.download(t.ID, info)
 		}
+		traceLoad(gen, "event=stream served=%q format=%q", traceLevel(info.Level), info.Type)
 		s, err := openStream(dl, t.Duration)
 		if err == nil {
+			traceLoad(gen, "event=decoded decoder=%T", s)
 			return info, s, nil
 		}
 		dl.mu.Lock()
@@ -978,8 +990,10 @@ func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem
 		dl.mu.Unlock()
 		dl.Close()
 		if downloadErr != nil {
+			traceLoad(gen, "event=download-failed cause=%s", failureKind(downloadErr))
 			return nil, nil, downloadErr
 		}
+		traceLoad(gen, "event=decode-failed cause=%s", failureKind(err))
 		err = fmt.Errorf("音频解码失败：%w", err)
 		if firstErr != nil || (info.Type != "mp4" && info.Type != "m4a") || info.Level == "standard" {
 			return nil, nil, err

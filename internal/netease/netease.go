@@ -159,6 +159,9 @@ type apiError struct {
 	Msg     string `json:"msg"`
 }
 
+// APIErrorCode reports the status without exposing the server's message.
+func (e *apiError) APIErrorCode() int { return e.Code }
+
 func (e *apiError) Error() string {
 	switch e.Code {
 	case -460:

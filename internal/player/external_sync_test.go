@@ -145,7 +145,7 @@ func TestSMTCPlaybackTransitions(t *testing.T) {
 		return Local{}, id != -3
 	}
 	p.Blocked = func(tr netease.Track) bool { return tr.ID == 2 }
-	openTrack = func(_ *Player, tr netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
+	openTrack = func(_ *Player, _ int, tr netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
 		switch tr.ID {
 		case 4:
 			return nil, nil, netease.ErrUnavailable
@@ -229,7 +229,7 @@ func TestPlaybackDropsReorderedLoads(t *testing.T) {
 			last := tc.last
 			g := newSyncGate(t)
 			var opened []*syncStream
-			openTrack = func(_ *Player, _ netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
+			openTrack = func(_ *Player, _ int, _ netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
 				s := &syncStream{}
 				opened = append(opened, s)
 				return nil, s, nil
@@ -284,7 +284,7 @@ func TestPlayerCoverSources(t *testing.T) {
 		path = "/" + path
 	}
 	standardFileURL := (&url.URL{Scheme: "file", Path: path}).String()
-	openTrack = func(_ *Player, _ netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
+	openTrack = func(_ *Player, _ int, _ netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
 		return nil, &syncStream{}, nil
 	}
 	var urls []string
@@ -348,7 +348,7 @@ func TestSegmentEOFWithoutFrames(t *testing.T) {
 			const start = 2 * time.Second
 			const end = start + 5*time.Millisecond
 			s := &syncStream{}
-			openTrack = func(_ *Player, _ netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
+			openTrack = func(_ *Player, _ int, _ netease.Track, _ string, _ Local, _ bool, _ Remote, _ bool) (*netease.Stream, stream, error) {
 				return nil, s, nil
 			}
 			g.p.LocalOf = func(id int64) (Local, bool) {

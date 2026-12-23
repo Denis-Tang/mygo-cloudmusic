@@ -94,6 +94,10 @@ func opened(f *os.File, size int64) *download {
 	return d
 }
 
+type downloadStatus int
+
+func (s downloadStatus) Error() string { return fmt.Sprintf("音频下载失败（HTTP %d）", int(s)) }
+
 func (d *download) run(ctx context.Context, url string) {
 	defer d.release()
 	finish := func(err error) {
@@ -120,7 +124,7 @@ func (d *download) run(ctx context.Context, url string) {
 	// A source asked to send from the start may answer with a 206 of the
 	// whole song, as Bilibili's CDN does.
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
-		finish(fmt.Errorf("音频下载失败（HTTP %d）", res.StatusCode))
+		finish(downloadStatus(res.StatusCode))
 		return
 	}
 	// The response may know the size the source did not say, which a

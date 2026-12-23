@@ -28,7 +28,7 @@ func TestBilibiliAudioLive(t *testing.T) {
 		t.Fatalf("playurl: %v", err)
 	}
 	p := &Player{}
-	info, s, err := p.open(netease.Track{ID: -1, Duration: v.Duration.Milliseconds()}, "high", Local{}, false, Remote{URL: au.URL, Headers: au.Headers}, true)
+	info, s, err := p.open(1, netease.Track{ID: -1, Duration: v.Duration.Milliseconds()}, "high", Local{}, false, Remote{URL: au.URL, Headers: au.Headers}, true)
 	if err != nil {
 		t.Fatalf("open %s: %v", v.Bvid, err)
 	}

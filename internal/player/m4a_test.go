@@ -126,7 +126,7 @@ func TestCachedMP4(t *testing.T) {
 			return &netease.Stream{URL: srv.URL, Size: int64(len(b)), Type: typ, Level: level}, nil
 		}
 		for range 2 {
-			info, s, err := p.open(netease.Track{ID: 1, Duration: 1000}, "lossless", Local{}, false, Remote{}, false)
+			info, s, err := p.open(1, netease.Track{ID: 1, Duration: 1000}, "lossless", Local{}, false, Remote{}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,7 +184,7 @@ func TestNetEaseMP4Fallback(t *testing.T) {
 			return &netease.Stream{URL: srv.URL + path, Level: level, Type: typ}, nil
 		}
 		p := &Player{}
-		info, s, err := p.open(netease.Track{ID: 1, Duration: 30000}, "lossless", Local{}, false, Remote{}, false)
+		info, s, err := p.open(1, netease.Track{ID: 1, Duration: 30000}, "lossless", Local{}, false, Remote{}, false)
 		if s != nil {
 			s.Close()
 		}
@@ -208,7 +208,7 @@ func TestOpenRemoteM4A(t *testing.T) {
 	defer srv.Close()
 	p := &Player{}
 	rem := Remote{URL: srv.URL + "/audio.m4s", Headers: map[string]string{"Referer": "https://www.bilibili.com"}}
-	info, s, err := p.open(netease.Track{ID: -1 << 40, Duration: 1000}, "high", Local{}, false, rem, true)
+	info, s, err := p.open(1, netease.Track{ID: -1 << 40, Duration: 1000}, "high", Local{}, false, rem, true)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
