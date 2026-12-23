@@ -241,12 +241,7 @@ func (a *app) submitName() {
 				return
 			}
 			a.naming.open = false
-			// Under the liked songs, as NetEase lists the newest.
-			at := 0
-			if len(a.mine) > 0 && a.mine[0].SpecialType == 5 {
-				at = 1
-			}
-			a.mine = slices.Insert(a.mine, at, *pl)
+			a.insertMinePlaylist(*pl)
 			pl.Tracks = nil
 			a.playlists[pl.ID] = pl
 			a.open(route{page: pagePlaylist, id: pl.ID})
@@ -255,6 +250,16 @@ func (a *app) submitName() {
 			}
 		})
 	}()
+}
+
+// insertMinePlaylist places a newly created NetEase playlist right below the
+// liked-songs playlist, matching NetEase's ordering.
+func (a *app) insertMinePlaylist(pl netease.Playlist) {
+	at := 0
+	if len(a.mine) > 0 && a.mine[0].SpecialType == 5 {
+		at = 1
+	}
+	a.mine = slices.Insert(a.mine, at, pl)
 }
 
 // confirmDelete asks whether to delete the listener's playlist pl.

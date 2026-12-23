@@ -125,8 +125,10 @@ func (a *app) annualReportLayer(c *ui.Context) {
 
 	layer.OnShortcut(0, ui.KeyEscape, a.closeAnnualReport)
 	layer.OnShortcut(0, ui.KeyRight, a.reportNext)
-	layer.OnShortcut(0, ui.KeyEnter, a.reportNext)
 	layer.OnShortcut(0, ui.KeyLeft, a.reportPrev)
+	// Put Enter on the window so focused buttons inside the report handle Enter
+	// themselves while unfocused slides still advance on Enter.
+	c.OnShortcut(0, ui.KeyEnter, a.reportNext)
 
 	slide := a.reportSlide
 	layer.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -139,6 +141,9 @@ func (a *app) annualReportLayer(c *ui.Context) {
 		if c.TitleBar().Left > 0 || windowControlsRight(c) > 0 {
 			topPad = topBar(c) + 8
 		}
+		// Frameless top drag strip placed behind the chrome so the window stays
+		// draggable while the annual report covers the main top bar.
+		ui.Box(c.Key("report-drag")).Absolute().Top(0).Left(0).Right(0).Height(max(topPad, topBar(c))).DragWindow()
 		ui.Column(c).Fill().Padding(topPad, 40, 28, 40).Gap(20).Children(func() {
 			a.reportTopChrome(c)
 			ui.Box(c).Grow(1).MinHeight(0).Center().Children(func() {
@@ -380,8 +385,8 @@ func (a *app) reportSlideOverview(c *ui.Context, rep *report.Report) {
 		if rep.FirstPlay != nil {
 			ui.Row(c).Padding(16, 20).Radius(radiusCard).Background(reportCardBG).Border(1, reportCardEd).
 				AlignItems(ui.Center).Gap(14).Children(func() {
-				ui.Icon(c, iconNote).Size(22, 22).TextColor(reportAmber)
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Icon(c, iconNote).Size(22, 22).TextColor(reportAmber).Shrink(0)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s %s · 这一年在本客户端听的第一首歌", rep.FirstPlay.Date, rep.FirstPlay.Clock)).
 						FontSize(12.5).TextColor(reportFaint)
 					ui.Text(c, fmt.Sprintf("《%s》— %s", rep.FirstPlay.Track.Name, rep.FirstPlay.Track.Artist)).
@@ -537,8 +542,8 @@ func (a *app) reportSlideClock(c *ui.Context, rep *report.Report) {
 			ln := rep.LatestNightPlay
 			ui.Row(c).Padding(16, 20).Radius(radiusCard).Background(reportCardBG).Border(1, reportCardEd).
 				AlignItems(ui.Center).Gap(12).Children(func() {
-				ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportGold)
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
+				ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportGold).Shrink(0)
+				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, fmt.Sprintf("这一年有 %d 次深夜听歌 · 最晚的一次在 %s 凌晨 %s", rep.LateNightCount, ln.Date, ln.Clock)).
 						FontSize(13).TextColor(reportAmber)
 					ui.Text(c, fmt.Sprintf("那天陪你到深夜的是《%s》— %s", ln.Track.Name, ln.Track.Artist)).

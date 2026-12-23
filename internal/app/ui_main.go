@@ -470,6 +470,37 @@ func (a *app) windowControls(c *ui.Context) {
 		return
 	}
 	maximized := a.win != nil && a.win.IsMaximized()
+	if a.reportOpen {
+		w, _ := c.Size()
+		chrome := npChromeStyle(regionTone{luma: 0.12})
+		ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(topBar(c)).
+			AlignItems(ui.Center).Gap(4).Padding(0, npEdgePad(w), 0, 0).Children(func() {
+			a.npWindowControl(c, "minimize", iconMin, "最小化", false, false, chrome, func() {
+				if a.win != nil {
+					a.win.Minimize()
+				}
+			})
+			if maximized {
+				a.npWindowControl(c, "restore", iconRestore, "还原", false, true, chrome, func() {
+					if a.win != nil {
+						a.win.Restore()
+					}
+				})
+			} else {
+				a.npWindowControl(c, "maximize", iconMax, "最大化", false, true, chrome, func() {
+					if a.win != nil {
+						a.win.Maximize()
+					}
+				})
+			}
+			a.npWindowControl(c, "close", iconX, "关闭", true, false, chrome, func() {
+				if a.win != nil {
+					a.win.Close()
+				}
+			})
+		})
+		return
+	}
 	if a.npOpen {
 		w, h := c.Size()
 		awake := a.npAwake(c)

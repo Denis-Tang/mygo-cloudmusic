@@ -179,3 +179,120 @@ func TestTrackerRules(t *testing.T) {
 		t.Fatalf("disabled tracker wrote %d events, want 0", len(written))
 	}
 }
+
+// A cued paused track records its start time when playback actually begins,
+// short tracks and post-end replays split into separate events, clearing
+// via Reset drops the active pass, and stopping counts the final tick.
+func TestTrackerCuedTimestampReplayAndReset(t *testing.T) {
+	base := time.Date(2026, 7, 1, 10, 0, 0, 0, time.Local)
+	now := base
+	var written []Event
+	tr := NewTracker(nil, true)
+	tr.SetNow(func() time.Time { return now })
+	tr.SetOnWrite(func(ev Event) { written = append(written, ev) })
+
+	// 1. Track restored paused at 10:00, started playing at 15:00 -> StartedAt must be 15:00.
+	cued := Snapshot{
+		HasTrack: true, Playing: false, Duration: 180 * time.Second,
+		Source: SourceNetEase, TrackKey: "netease:501", TrackID: 501, Name: "Cued",
+	}
+	tr.Update(cued)
+	now = base.Add(5 * time.Hour)
+	playStart := now
+	cued.Playing = true
+	tr.Update(cued)
+	for range 14 { // 28s
+		now = now.Add(2 * time.Second)
+		cued.Position += 2 * time.Second
+		tr.Update(cued)
+	}
+	// Final 2s tick arrives as track is unloaded (!HasTrack) -> reaches 30s and flushes.
+	now = now.Add(2 * time.Second)
+	tr.Update(Snapshot{})
+	if len(written) != 1 {
+		t.Fatalf("cued play wrote %d events, want 1", len(written))
+	}
+	if written[0].StartedAt != playStart.UnixMilli() {
+		t.Fatalf("StartedAt = %d, want %d (actual play start)", written[0].StartedAt, playStart.UnixMilli())
+	}
+
+	// 2. Short 16s track (< 20s) looping on RepeatOne splits into two plays.
+	written = nil
+	short := Snapshot{
+		HasTrack: true, Playing: true, Duration: 16 * time.Second,
+		Source: SourceLocal, TrackKey: "local:short||16", Name: "Short",
+	}
+	tr.Update(short)
+	for range 7 { // 14s (>= 10s threshold)
+		now = now.Add(2 * time.Second)
+		short.Position += 2 * time.Second
+		tr.Update(short)
+	}
+	now = now.Add(2 * time.Second)
+	short.Position = 1 * time.Second
+	tr.Update(short)
+	if len(written) != 1 {
+		t.Fatalf("short track wrap wrote %d events, want 1", len(written))
+	}
+	for range 6 { // 12s
+		now = now.Add(2 * time.Second)
+		short.Position += 2 * time.Second
+		tr.Update(short)
+	}
+	tr.Flush()
+	if len(written) != 2 {
+		t.Fatalf("short track second pass wrote %d total events, want 2", len(written))
+	}
+
+	// 3. Track reaching natural end (!Playing at Position >= Duration) flushes so
+	// replaying it later counts as a second distinct play.
+	written = nil
+	solo := Snapshot{
+		HasTrack: true, Playing: true, Duration: 40 * time.Second,
+		Source: SourceNetEase, TrackKey: "netease:502", TrackID: 502, Name: "Solo",
+	}
+	tr.Update(solo)
+	for range 19 { // 38s
+		now = now.Add(2 * time.Second)
+		solo.Position += 2 * time.Second
+		tr.Update(solo)
+	}
+	now = now.Add(2 * time.Second)
+	solo.Position = 40 * time.Second
+	solo.Playing = false
+	tr.Update(solo)
+	if len(written) != 1 {
+		t.Fatalf("natural end wrote %d events, want 1", len(written))
+	}
+	// Replay from 0 after ending.
+	now = now.Add(10 * time.Second)
+	solo.Position = 0
+	solo.Playing = true
+	tr.Update(solo)
+	for range 12 { // 24s (>= 20s threshold for 40s track)
+		now = now.Add(2 * time.Second)
+		solo.Position += 2 * time.Second
+		tr.Update(solo)
+	}
+	tr.Flush()
+	if len(written) != 2 {
+		t.Fatalf("post-end replay wrote %d total events, want 2", len(written))
+	}
+
+	// 4. Reset drops a qualified in-progress pass so Flush writes nothing.
+	written = nil
+	solo.Position = 0
+	solo.Playing = true
+	tr.Update(solo)
+	for range 15 {
+		now = now.Add(2 * time.Second)
+		solo.Position += 2 * time.Second
+		tr.Update(solo)
+	}
+	tr.Reset()
+	tr.Flush()
+	if len(written) != 0 {
+		t.Fatalf("Reset still wrote %d events on Flush, want 0", len(written))
+	}
+}
+

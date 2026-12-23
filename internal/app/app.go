@@ -311,6 +311,7 @@ type app struct {
 
 	reportOpen      bool
 	reportLoading   bool
+	reportGen       int
 	reportData      *report.Report
 	reportSlide     int
 	reportErr       string
