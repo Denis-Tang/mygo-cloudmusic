@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -417,3 +418,43 @@ func TestSlicePositionIsItsOwn(t *testing.T) {
 		t.Fatalf("position %v of a whole track", got)
 	}
 }
+
+// Loading a remote track with a Resolve callback invokes Resolve once instead
+// of twice in parallel across the lyrics and audio-open goroutines.
+func TestRemoteResolveCalledOncePerLoad(t *testing.T) {
+	var calls atomic.Int32
+	done := make(chan struct{}, 2)
+	p := New(func(fn func()) {
+		fn()
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	})
+	oldOpen := openTrack
+	openTrack = func(_ *Player, _ netease.Track, _ string, _ Local, _ bool, rem Remote, _ bool) (*netease.Stream, stream, error) {
+		_, err := resolved(rem)
+		return nil, nil, err
+	}
+	t.Cleanup(func() { openTrack = oldOpen })
+
+	p.RemoteOf = func(id int64) (Remote, bool) {
+		return Remote{Resolve: func() (Remote, error) {
+			calls.Add(1)
+			return Remote{Lyrics: "[00:01.00]hello"}, errors.New("stop after resolve")
+		}}, true
+	}
+	p.PlayQueue([]netease.Track{{ID: -42, Name: "Bili"}}, 0)
+	// Wait for both lyrics and open goroutines to post back.
+	for range 2 {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for loadSkipping goroutines")
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("Remote.Resolve called %d times, want 1", got)
+	}
+}
+

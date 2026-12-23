@@ -49,7 +49,7 @@ func (a *app) albumTime(id int64) (int64, bool) {
 					delete(a.pubAsked, id)
 					return
 				}
-				if t <= 0 {
+				if t == 0 {
 					return
 				}
 				store.SetAlbumTime(id, t)
@@ -58,7 +58,7 @@ func (a *app) albumTime(id int64) (int64, bool) {
 				}
 				if a.settings.FilterDaily && t >= blockCutoff.UnixMilli() {
 					a.pruneDaily(func(s netease.Track) bool {
-						return s.ProgramID == 0 && s.ID >= 0 && s.Album.ID == id
+						return s.ID >= 0 && s.Album.ID == id
 					})
 				}
 			})
@@ -74,7 +74,7 @@ func (a *app) pruneDaily(drop func(netease.Track) bool) {
 
 // blocked applies the recommendation filters and the date cutoff for the playback scope.
 func (a *app) blocked(t netease.Track) bool {
-	if t.ProgramID != 0 || t.ID < 0 {
+	if t.ID < 0 {
 		return false
 	}
 	radio := a.pl.Radio()
@@ -82,14 +82,18 @@ func (a *app) blocked(t netease.Track) bool {
 		radio = a.restoringRadio
 	}
 	inFM := strings.HasPrefix(radio, "fm:")
-	if inFM || a.queueIsDaily() {
+	inDaily := a.queueIsDaily()
+	if inFM || inDaily {
 		if a.hasBlockedArtist(t) || (a.settings.FilterAI && a.filter.IsAI(t)) {
 			return true
 		}
 	}
 	enabled := a.settings.FilterOther
-	if inFM {
+	switch {
+	case inFM:
 		enabled = a.settings.FilterFM
+	case inDaily:
+		enabled = a.settings.FilterDaily
 	}
 	if !enabled {
 		return false
@@ -103,7 +107,7 @@ func (a *app) isArtistBlocked(id int64) bool {
 }
 
 func (a *app) hasBlockedArtist(t netease.Track) bool {
-	return t.ProgramID == 0 && t.ID >= 0 &&
+	return t.ID >= 0 &&
 		slices.ContainsFunc(t.Artists, func(ar netease.Artist) bool { return a.isArtistBlocked(ar.ID) })
 }
 
@@ -130,7 +134,7 @@ func (a *app) blockArtist(id int64, name string) {
 	a.pruneDaily(a.hasBlockedArtist)
 	cur := a.pl.Current()
 	rec := strings.HasPrefix(a.pl.Radio(), "fm:") || a.queueIsDaily()
-	if rec && cur != nil && cur.ProgramID == 0 && cur.ID >= 0 &&
+	if rec && cur != nil && cur.ID >= 0 &&
 		slices.ContainsFunc(cur.Artists, func(ar netease.Artist) bool { return ar.ID == id }) {
 		a.pl.Next()
 	}

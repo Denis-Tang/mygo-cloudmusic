@@ -40,8 +40,6 @@ const (
 	pageAlbum
 	pageCollected
 	pageUser
-	pagePodcast
-	pagePodcasts
 	pageLocal
 	pageBili
 	pageBiliPlaylist
@@ -49,7 +47,7 @@ const (
 
 type route struct {
 	page pageKind
-	// id is the playlist, artist, album, user or podcast the page shows.
+	// id is the playlist, artist, album or user the page shows.
 	id int64
 	// query and kind are what a search page searched for.
 	query string
@@ -90,6 +88,7 @@ type app struct {
 	biliHits     []bilibili.Video
 	biliFilter   int64 // the uploader whose playlists the page lists
 	biliBuilding map[string]bool
+	biliSlicing  map[int64]bool
 	biliVideos   map[int64]bilibili.Video
 	biliRemotes  map[int64]player.Remote
 	// biliLocals are the video's stretches kept on this machine, which play
@@ -106,6 +105,7 @@ type app struct {
 	biliBox     ui.Handle // the search field of the page, for its focus look
 	biliShown   string    // the query whose results the page lists
 	biliSources map[int64]biliSource
+	biliSeq     uint64
 	biliLoading bool
 	biliErr     string
 
@@ -116,6 +116,7 @@ type app struct {
 	biliFeed        []bilibili.Video
 	biliFeedTr      []netease.Track
 	biliNew         map[string]bool
+	biliNewMid      map[string]int64
 	biliNewNum      int
 	biliFeedErr     string
 	biliLoadingFeed bool
@@ -170,10 +171,6 @@ type app struct {
 	toast        string         // a message to show once
 	picked       pickedUp       // the song a login picked up, waiting to play
 
-	// The episodes the listener likes, and doesn't, as far as NetEase has
-	// answered, and those asked about: see ui_like.go.
-	likedPrograms, askedPrograms map[int64]bool
-
 	daily      []netease.Track
 	dailyQueue []int64
 	dailySpin  spinState // the record on the daily card
@@ -200,8 +197,6 @@ type app struct {
 	artistTab        int // what an artist's page lists: artistHot, artistLatest, artistAlbums or artistEvents
 	albums           map[int64]*albumData
 	users            map[int64]*userData
-	podcasts         map[int64]*podcastData
-	podcastTab       *podcastTab // the podcasts tab's lists
 	trackList        ui.ListState
 	// Where the page and the sidebar are scrolled, kept while Now Playing
 	// covers them, unbuilt.
@@ -229,7 +224,7 @@ type app struct {
 	npSettled     bool      // Now Playing at rest, open or closed
 	npHeroFromBar bool      // the open cover grows from the bar's, not from a turn already under way
 	npChangedAt   time.Time // when it last opened or closed
-	npPane        int       // paneLyrics, paneQueue, paneStage, paneComments, paneProgram or paneCaptions
+	npPane        int       // paneCover, paneLyrics, paneQueue or paneComments
 	npPaneTop     float32   // how far the cover beside the pane starts below its top
 	npTabsH       float32   // how tall the pane's tabs were, last laid out
 	lyricScroll   ui.ScrollState
@@ -276,7 +271,6 @@ type app struct {
 	npArt         *artwork      // the cover whose colors Now Playing shows
 	npCoverState  coverState    // the cover of Now Playing, as it is tilted and flicked
 	quiet         quietState    // the quiet parts of the song playing, for its hot comments
-	captions      captionState  // the episode playing's captions, and the model that writes them
 	sig           playerSig
 	quitting      bool
 
@@ -297,6 +291,7 @@ type app struct {
 	post func(func())
 
 	restoringRadio string
+	accountReady   bool   // startup NetEase account check finished
 	restored       bool   // playback picked up where it was left
 	savedSession   string // the session as last kept
 	sessionDue     bool   // a save of the session is due
@@ -311,6 +306,7 @@ type app struct {
 
 	reportOpen      bool
 	reportLoading   bool
+	reportGen       int
 	reportData      *report.Report
 	reportSlide     int
 	reportErr       string
@@ -351,7 +347,6 @@ func (a *app) bindPlayer() {
 func (a *app) syncExternal() {
 	a.syncTaskbar()
 	a.keepSession()
-	a.syncCaptions()
 	a.syncHistory()
 	a.redraw()
 }
@@ -393,8 +388,6 @@ func Run() error {
 		artists:     map[int64]*artistData{},
 		albums:      map[int64]*albumData{},
 		users:       map[int64]*userData{},
-		podcasts:    map[int64]*podcastData{},
-		podcastTab:  &podcastTab{},
 		searches:    map[route]*searchData{},
 		lyricAt:     -1,
 		queueAt:     -1,
@@ -541,9 +534,6 @@ func Run() error {
 		a.settings.save()
 		a.saveSession()
 		netease.KeepSession()
-		if write := a.transcriptWrite(); write != nil {
-			write()
-		}
 	})
 	// Windows leaves an icon in the notification area after its app until
 	// the pointer passes over it.

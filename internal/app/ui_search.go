@@ -131,6 +131,13 @@ func (a *app) searchPage(c *ui.Context) {
 				return
 			}
 			d := a.searches[r]
+			if d == nil {
+				a.loadSearch(r, false)
+				d = a.searches[r]
+			}
+			if d == nil {
+				return
+			}
 			more := func() { a.moreResults(r, d) }
 			if r.kind == netease.SearchSongs {
 				if !d.page.loaded && d.page.loading {
@@ -231,7 +238,7 @@ func (a *app) searchOverviewBody(c *ui.Context) {
 		return a.searches[r]
 	}
 	albums := result(netease.SearchAlbums)
-	if len(albums.res.Albums) > 0 {
+	if albums != nil && len(albums.res.Albums) > 0 {
 		al := &albums.res.Albums[0]
 		match := ui.ButtonBase(c.Key("match-album")).Padding(8).Gap(16).Radius(radiusRow).
 			AlignItems(ui.Center).Label("专辑：" + al.Name)
@@ -253,6 +260,9 @@ func (a *app) searchOverviewBody(c *ui.Context) {
 	}
 	for _, kind := range searchKinds[1:5] {
 		d := result(kind.kind)
+		if d == nil {
+			continue
+		}
 		ui.Column(c.Key(kind.kind)).Children(func() {
 			if !d.page.loaded && d.page.loading {
 				a.section(c, kind.label)
@@ -309,7 +319,9 @@ func (a *app) searchOverviewBody(c *ui.Context) {
 			}
 		})
 	}
-	if songs, lists, artists := result(netease.SearchSongs), result(netease.SearchPlaylists), result(netease.SearchArtists); songs.page.loaded && lists.page.loaded && albums.page.loaded && artists.page.loaded && songs.res.Len()+lists.res.Len()+albums.res.Len()+artists.res.Len() == 0 {
+	if songs, lists, artists := result(netease.SearchSongs), result(netease.SearchPlaylists), result(netease.SearchArtists); songs != nil && lists != nil && albums != nil && artists != nil &&
+		songs.page.loaded && lists.page.loaded && albums.page.loaded && artists.page.loaded &&
+		songs.res.Len()+lists.res.Len()+albums.res.Len()+artists.res.Len() == 0 {
 		a.empty(c, "没有找到相关结果")
 	}
 }
@@ -328,7 +340,7 @@ func (a *app) searchSong(c *ui.Context, songs []netease.Track, i int) {
 		row.Opacity(0.42)
 	}
 	row.Children(func() {
-		a.cover(c, tr.Album.PicURL, 160, 60, radiusTile)
+		a.cover(c, tr.Album.PicURL, 160, 48, radiusTile)
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 			ui.Text(c, tr.Name).FontSize(16).SingleLine()
 			a.artistLinks(c, tr, a.pal.muted, a.pal.text).FontSize(15).SingleLine()

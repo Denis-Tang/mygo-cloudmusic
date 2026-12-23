@@ -124,14 +124,20 @@ MyGo 云音乐是一款面向 Windows 和 Linux 的第三方网易云音乐客�
 ## Project Structure | 项目结构
 
 ```text
-main.go             程序入口
-internal/app/       界面与交互
-internal/netease/   网易云音乐接口
-internal/player/    播放、解码与缓存
-internal/lyrics/    歌词解析
-internal/history/   纯本机听歌历史记录
-internal/report/    本机年度听歌报告统计
-docs/               界面预览与说明
+main.go                程序入口
+internal/app/          界面与交互
+internal/netease/      网易云音乐接口
+internal/bilibili/     哔哩哔哩解析、字幕与账号/关注
+internal/local/        本地音乐扫描、标签与时长解析
+internal/player/       播放、解码、重采样与缓存
+internal/lyrics/       LRC / YRC 歌词解析
+internal/trackfilter/  AI 歌手识别与发行日期过滤
+internal/history/      纯本机听歌历史记录
+internal/report/       本机年度听歌报告统计
+internal/control/      本机调试控制 HTTP 接口
+internal/diag/         日志与崩溃记录
+scripts/               构建、调试与 GPU 局部重绘补丁脚本
+docs/                  界面预览与说明
 ```
 
 ## Configuration | 配置说明
@@ -203,7 +209,7 @@ go vet ./...           # 检查 Go 代码
 
 例如：
 
-`scripts/debug.ps1` 会用这两个变量启动 `build/release-local` 里的程序，打印控制地址和令牌；程序退出后把退出码写进 `logs/exit.log`，并列出最近的崩溃文件。加 `-Visible` 显示窗口，加 `-Restart` 退出后自动重启。
+`scripts/debug.ps1` 会用这两个变量启动 `build/windows-amd64` 里的程序，打印控制地址和令牌；程序退出后把退出码写进 `logs/exit.log`，并列出最近的崩溃文件。加 `-Visible` 显示窗口，加 `-Restart` 退出后自动重启。
 
 ```bash
 TOKEN=$(jq -r .token "$APPDATA/MyGo 云音乐/control.json")
@@ -248,6 +254,5 @@ curl -s "http://127.0.0.1:$PORT/screenshot.png?token=$TOKEN" -o shot.png
 - [go-m4a](https://github.com/tphakala/go-m4a)（MIT）与 [go-aac](https://github.com/tphakala/go-aac)（LGPL-2.1-or-later）：M4A 容器的解析与 AAC 解码
 - [dhowden/tag](https://github.com/dhowden/tag)：本地音乐的标签与封面读取
 - [folia-major](https://github.com/chthollyphile/folia-major)：歌词动画效果的参考
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) 与 [Silero VAD](https://github.com/snakers4/silero-vad)：本机语音识别
 
 本项目与网易云音乐官方无关，音乐版权归各权利人所有。

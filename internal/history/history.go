@@ -38,8 +38,7 @@ type Event struct {
 	Completed  bool     `json:"completed,omitempty"`  // Reached near end of track
 	Source     string   `json:"source"`               // netease, local, or bili
 	TrackKey   string   `json:"trackKey"`             // Stable local dedup key without leaking disk paths
-	TrackID    int64    `json:"trackId,omitempty"`    // NetEase song ID when Source == SourceNetEase
-	ProgramID  int64    `json:"programId,omitempty"`  // NetEase podcast episode ID when applicable
+	TrackID    int64    `json:"trackId,omitempty"` // NetEase song ID when Source == SourceNetEase
 	Name       string   `json:"name"`
 	Artists    []string `json:"artists,omitempty"`
 	ArtistIDs  []int64  `json:"artistIds,omitempty"`
@@ -76,7 +75,7 @@ type Stats struct {
 // (plays-YYYY.jsonl) in dir. An empty dir creates a no-op store for tests.
 type Store struct {
 	dir string
-	mu  sync.Mutex
+	mu  sync.RWMutex
 }
 
 // NewStore opens a local history store in dir.
@@ -142,8 +141,8 @@ func (s *Store) LoadRange(from, to time.Time) ([]Event, error) {
 	if s == nil || s.dir == "" {
 		return nil, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	files, err := s.shardFiles()
 	if err != nil {
@@ -201,8 +200,8 @@ func (s *Store) Stats() (Stats, error) {
 	if s == nil || s.dir == "" {
 		return Stats{}, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	files, err := s.shardFiles()
 	if err != nil {

@@ -1,12 +1,16 @@
 package app
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/audio"
 
 	"netease-music-mygo/internal/netease"
+	"netease-music-mygo/internal/player"
 )
 
 // The session is kept a while after playback changes and every while as
@@ -40,5 +44,62 @@ func TestSessionRestsWhilePaused(t *testing.T) {
 	due[1]()
 	if len(due) != 2 {
 		t.Errorf("paused, %d more saves due", len(due)-2)
+	}
+}
+
+// Restoring the saved session waits until both the local library and startup
+// account check have finished so fast local scans cannot restore before login.
+func TestRestoreSessionWaitsForAccountAndLibrary(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.json")
+	oldPath := sessionPath
+	sessionPath = func() (string, error) { return path, nil }
+	defer func() { sessionPath = oldPath }()
+
+	saved := player.Session{
+		Queue: []netease.Track{{ID: 99, Name: "恢复歌曲", Duration: 180000}},
+		Order: []int{0},
+		At:    0,
+		Radio: fmRadio(netease.FMDefault),
+	}
+	b, err := json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileAtomic(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "session.json" {
+		t.Fatalf("writeFileAtomic left unexpected files in %s: %v (err=%v)", dir, entries, err)
+	}
+
+	a := newTestApp()
+	// Local library finishing before startup account check must not restore yet.
+	a.libReady = true
+	a.restoreSession()
+	if a.restored || a.pl.Current() != nil {
+		t.Fatalf("restored prematurely before accountReady: restored=%v cur=%v", a.restored, a.pl.Current())
+	}
+
+	// Once startup account check settles, restoreSession restores queue and radio.
+	a.accountReady = true
+	a.restoreSession()
+	if !a.restored || a.pl.Current() == nil || a.pl.Current().ID != 99 {
+		t.Fatalf("did not restore after both ready: restored=%v cur=%v", a.restored, a.pl.Current())
+	}
+	if a.pl.Radio() != fmRadio(netease.FMDefault) {
+		t.Fatalf("restored radio = %q, want %q", a.pl.Radio(), fmRadio(netease.FMDefault))
+	}
+
+	// Quitting prevents keepSession from scheduling further background timers.
+	var due []func()
+	oldAfter := sessionAfter
+	sessionAfter = func(_ time.Duration, fn func()) { due = append(due, fn) }
+	defer func() { sessionAfter = oldAfter }()
+	a.quitting = true
+	a.keepSession()
+	if len(due) != 0 {
+		t.Fatalf("keepSession scheduled %d timers after quitting", len(due))
 	}
 }

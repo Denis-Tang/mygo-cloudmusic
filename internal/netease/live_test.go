@@ -162,13 +162,13 @@ func TestArtistLatestSongsLive(t *testing.T) {
 }
 
 // Each kind of search finds something for a common query, and says how
-// many it found in all; podcasts come 10 at most, on one page.
+// many it found in all.
 func TestSearchPageLive(t *testing.T) {
 	if os.Getenv("LIVE") == "" {
 		t.Skip()
 	}
 	deviceOnce.Do(func() { deviceID = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123" })
-	for _, kind := range []SearchType{SearchSongs, SearchAlbums, SearchArtists, SearchUsers, SearchPodcasts} {
+	for _, kind := range []SearchType{SearchSongs, SearchAlbums, SearchArtists, SearchUsers} {
 		res, err := SearchPage("音乐", kind, 5, 0)
 		if err != nil || res.Len() == 0 || res.Total < res.Len() {
 			t.Fatalf("kind %d: %d of %d, %v", kind, res.Len(), res.Total, err)
@@ -200,9 +200,8 @@ func TestAlbumLive(t *testing.T) {
 	}
 }
 
-// An artist with an account of their own has its events, a page at a
-// time, and a podcast has its episodes, each with audio to play.
-func TestEventsAndPodcastLive(t *testing.T) {
+// An artist with an account of their own has its events, a page at a time.
+func TestEventsLive(t *testing.T) {
 	if os.Getenv("LIVE") == "" {
 		t.Skip()
 	}
@@ -214,67 +213,5 @@ func TestEventsAndPodcastLive(t *testing.T) {
 	events, last, _, err := Events(ar.AccountID, 5, -1)
 	if err != nil || len(events) == 0 || last == 0 || events[0].User.Nickname == "" {
 		t.Fatalf("%d events, last %d, %v", len(events), last, err)
-	}
-	res, err := SearchPage("故事", SearchPodcasts, 1, 0)
-	if err != nil || len(res.Podcasts) == 0 {
-		t.Fatalf("podcasts %+v, %v", res, err)
-	}
-	pod, err := PodcastDetail(res.Podcasts[0].ID)
-	if err != nil || pod.Name == "" || pod.ProgramCount == 0 {
-		t.Fatalf("podcast %+v, %v", pod, err)
-	}
-	programs, _, err := PodcastPrograms(pod.ID, 5, 0)
-	if err != nil || len(programs) == 0 || programs[0].MainSong.ID == 0 {
-		t.Fatalf("%d episodes, %v", len(programs), err)
-	}
-}
-
-// The podcasts tab's lists come a page at a time, with names and covers.
-func TestPodcastListsLive(t *testing.T) {
-	if os.Getenv("LIVE") == "" {
-		t.Skip()
-	}
-	rec, err := RecommendedPodcasts()
-	if err != nil || len(rec) == 0 || rec[0].Name == "" {
-		t.Fatalf("%d recommended, %v", len(rec), err)
-	}
-	hot, more, err := HotPodcasts(5, 0)
-	if err != nil || len(hot) != 5 || !more || hot[0].PicURL == "" {
-		t.Fatalf("%d hot, more %v, %v", len(hot), more, err)
-	}
-	next, _, err := HotPodcasts(5, 5)
-	if err != nil || len(next) == 0 || next[0].ID == hot[0].ID {
-		t.Fatalf("next page %+v, %v", next, err)
-	}
-}
-
-// An episode has comments of its own, not its audio's, and NetEase answers
-// of each episode asked about whether the listener likes it.
-func TestProgramCommentsLive(t *testing.T) {
-	if os.Getenv("LIVE") == "" {
-		t.Skip()
-	}
-	deviceOnce.Do(func() { deviceID = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123" })
-	res, err := SearchPage("故事", SearchPodcasts, 1, 0)
-	if err != nil || len(res.Podcasts) == 0 {
-		t.Fatalf("podcasts %+v, %v", res, err)
-	}
-	pod := &res.Podcasts[0]
-	programs, _, err := PodcastPrograms(pod.ID, 2, 0)
-	if err != nil || len(programs) < 2 {
-		t.Fatalf("%d episodes, %v", len(programs), err)
-	}
-	tr := programs[0].Track(pod)
-	page, err := ThreadComments(tr.Thread(), 0, 5)
-	if err != nil || page.Total == 0 || len(page.Latest) == 0 {
-		t.Fatalf("comments %+v, %v", page, err)
-	}
-	ids := []int64{programs[0].ID, programs[1].ID}
-	liked, err := ProgramsLiked(ids)
-	if err != nil || len(liked) != 2 {
-		t.Fatalf("liked %v, %v", liked, err)
-	}
-	if _, ok := liked[ids[1]]; !ok {
-		t.Errorf("no answer of %d: %v", ids[1], liked)
 	}
 }

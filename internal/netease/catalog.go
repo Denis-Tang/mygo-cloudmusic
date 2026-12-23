@@ -14,7 +14,6 @@ const (
 	SearchArtists   SearchType = 100
 	SearchPlaylists SearchType = 1000
 	SearchUsers     SearchType = 1002
-	SearchPodcasts  SearchType = 1009
 )
 
 // SearchResult is a page of what a search found, of the one type it
@@ -24,14 +23,13 @@ type SearchResult struct {
 	Albums    []AlbumProfile
 	Artists   []ArtistProfile
 	Users     []User
-	Podcasts  []Podcast
 	Playlists []Playlist
 	Total     int
 }
 
 // Len is how many the page has.
 func (r *SearchResult) Len() int {
-	return len(r.Songs) + len(r.Albums) + len(r.Artists) + len(r.Users) + len(r.Podcasts) + len(r.Playlists)
+	return len(r.Songs) + len(r.Albums) + len(r.Artists) + len(r.Users) + len(r.Playlists)
 }
 
 // SearchPage returns limit of what matches a query, of a type, from offset.
@@ -46,8 +44,6 @@ func SearchPage(query string, kind SearchType, limit, offset int) (SearchResult,
 			ArtistCount   int             `json:"artistCount"`
 			Users         []User          `json:"userprofiles"`
 			UserCount     int             `json:"userprofileCount"`
-			Podcasts      []Podcast       `json:"djRadios"`
-			PodcastCount  int             `json:"djRadiosCount"`
 			Playlists     []Playlist      `json:"playlists"`
 			PlaylistCount int             `json:"playlistCount"`
 		} `json:"result"`
@@ -61,9 +57,9 @@ func SearchPage(query string, kind SearchType, limit, offset int) (SearchResult,
 	// play, as YOASOBI's for a subscriber: the songs' details say right.
 	detailPrivileges(r.Songs)
 	return SearchResult{
-		Songs: r.Songs, Albums: r.Albums, Artists: r.Artists, Users: r.Users, Podcasts: r.Podcasts,
+		Songs: r.Songs, Albums: r.Albums, Artists: r.Artists, Users: r.Users,
 		Playlists: r.Playlists,
-		Total:     r.SongCount + r.AlbumCount + r.ArtistCount + r.UserCount + r.PodcastCount + r.PlaylistCount,
+		Total:     r.SongCount + r.AlbumCount + r.ArtistCount + r.UserCount + r.PlaylistCount,
 	}, nil
 }
 
@@ -137,7 +133,7 @@ func UserDetail(id int64) (*User, error) {
 }
 
 // legacyTrack is a song in the shape older endpoints still send, as search
-// suggestions, events and podcast episodes do.
+// suggestions and events do.
 type legacyTrack struct {
 	ID       int64    `json:"id"`
 	Name     string   `json:"name"`
@@ -156,7 +152,6 @@ func (r *SearchResult) Append(next SearchResult) {
 	r.Albums = append(r.Albums, next.Albums...)
 	r.Artists = append(r.Artists, next.Artists...)
 	r.Users = append(r.Users, next.Users...)
-	r.Podcasts = append(r.Podcasts, next.Podcasts...)
 	r.Playlists = append(r.Playlists, next.Playlists...)
 	r.Total = next.Total
 }

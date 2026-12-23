@@ -278,21 +278,6 @@ func TestSongSelectionAcrossPages(t *testing.T) {
 	}
 }
 
-// A podcast finishing its load must not replace a song selected afterwards.
-func TestPendingPodcastDoesNotReplaceSelection(t *testing.T) {
-	a := catalogApp()
-	d := a.podcasts[5]
-	d.page.loaded, d.page.loading = false, true
-	a.playPodcast(5)
-	songs := a.albums[8].album.Songs
-	a.pl.PlayQueue(songs, 1)
-	d.page.loaded = true
-	a.playLoaded(d)
-	if cur := a.pl.Current(); cur == nil || cur.ID != songs[1].ID {
-		t.Fatalf("pending podcast replaced selection with %+v", cur)
-	}
-}
-
 // Long introductions expand without losing their original paragraphs and collapse again.
 func TestIntroductionExpands(t *testing.T) {
 	a := newTestApp()
@@ -465,143 +450,6 @@ func TestFollowArtist(t *testing.T) {
 	}
 }
 
-// A click on an episode plays the podcast's episodes from it, those with
-// audio, and Now Playing shows what it is about in place of lyrics.
-func TestPlayEpisode(t *testing.T) {
-	a := newTestApp()
-	a.settings = defaultSettings()
-	pod := &netease.Podcast{ID: 5, Name: "夜航", DJ: netease.User{UserID: 6, Nickname: "主播"}}
-	ep := func(id, audio int64, name string) netease.Program {
-		p := netease.Program{ID: id, Name: name, Duration: 600000, Description: name + "的简介"}
-		p.MainSong.ID = audio
-		return p
-	}
-	a.podcasts[5] = &podcastData{podcast: pod, programs: []netease.Program{ep(1, 11, "第三期"), ep(2, 0, "第二期"), ep(3, 13, "第一期")}, page: paged{loaded: true}}
-	a.open(route{page: pagePodcast, id: 5})
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
-	if err := tt.Click("第一期"); err != nil {
-		t.Fatal(err)
-	}
-	cur := a.pl.Current()
-	if cur == nil || cur.ID != 13 || cur.ProgramID != 3 || cur.PodcastID != 5 || len(a.pl.Queue()) != 2 {
-		t.Fatalf("playing %+v of %d", cur, len(a.pl.Queue()))
-	}
-	a.pl.SetLyrics(nil)
-	tt.Advance(time.Second)
-	tt.Frame()
-	if err := tt.Click("节目简介"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(time.Second)
-	tt.Frame()
-	if !a.nowPlaying || a.npPane != paneProgram || !tt.HasText("第一期的简介") {
-		t.Fatalf("Now Playing open %v on pane %d", a.nowPlaying, a.npPane)
-	}
-}
-
-// An episode's host in Now Playing opens its podcast's page, closing Now
-// Playing, though that is the page it covers: it did nothing, as the page
-// was open.
-func TestEpisodeOpensPodcast(t *testing.T) {
-	a := catalogApp()
-	a.open(route{page: pagePodcast, id: 5})
-	d := a.podcasts[5]
-	a.playProgram(d, 0)
-	a.pl.SetLyrics(nil)
-	a.nowPlaying, a.npPane = true, paneProgram
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Advance(time.Second)
-	tt.Frame()
-	// The host, as Now Playing credits them, not the podcast's.
-	r, ok := tt.Find(d.podcast.DJ.Nickname)
-	if !ok {
-		t.Fatal("no host")
-	}
-	tt.ClickAt(r.X+4, r.Y+r.H/2)
-	tt.Frame()
-	if a.nowPlaying || a.route != (route{page: pagePodcast, id: 5}) {
-		t.Fatalf("Now Playing open %v over %+v", a.nowPlaying, a.route)
-	}
-}
-
-// The sidebar's 播客 opens the podcasts tab, which asks for the first page
-// of the most popular podcasts.
-func TestPodcastsTabLoads(t *testing.T) {
-	asked := make(chan int, 4)
-	hotPodcasts = func(_, offset int) ([]netease.Podcast, bool, error) {
-		asked <- offset
-		return nil, false, errors.New("offline")
-	}
-	recommendedPodcasts = func() ([]netease.Podcast, error) { return nil, errors.New("offline") }
-	defer func() { hotPodcasts, recommendedPodcasts = netease.HotPodcasts, netease.RecommendedPodcasts }()
-	a := newTestApp()
-	a.settings = defaultSettings()
-	// The sidebar's 播客 entry goes, as the listener's settings say: the
-	// page's tab still loads, where it is opened.
-	a.open(route{page: pagePodcasts})
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
-	if a.route.page != pagePodcasts {
-		t.Fatalf("opened %+v", a.route)
-	}
-	if got := wait(t, asked, "the popular podcasts"); got != 0 {
-		t.Fatalf("asked from %d", got)
-	}
-}
-
-// A podcast's card in the tab opens its page; the button on its cover plays
-// its newest episode instead, and leaves the tab open.
-func TestPodcastCard(t *testing.T) {
-	a := catalogApp()
-	a.open(route{page: pagePodcasts})
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Frame()
-	r, ok := tt.Find("夜航电台")
-	if !ok {
-		t.Fatal("no card")
-	}
-	// The button shows under the pointer, in the corner of the square
-	// cover.
-	x, y := r.X+r.W-29, r.Y+r.W-29
-	tt.Move(x, y)
-	tt.Advance(time.Second)
-	tt.Frame()
-	tt.ClickAt(x, y)
-	tt.Frame()
-	if cur := a.pl.Current(); cur == nil || cur.ProgramID != 40 || a.route.page != pagePodcasts {
-		t.Fatalf("playing %+v on %+v", cur, a.route)
-	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.W/2)
-	tt.Frame()
-	if a.route != (route{page: pagePodcast, id: 5}) {
-		t.Fatalf("opened %+v", a.route)
-	}
-}
-
-// A page of popular podcasts lists only those not listed yet, and the next
-// starts past all of it. NetEase's pages overlap: the tab listed podcasts
-// twice, two cards under one key sharing their state.
-func TestHotPodcastsOverlap(t *testing.T) {
-	pods := func(ids ...int64) []netease.Podcast {
-		var out []netease.Podcast
-		for _, id := range ids {
-			out = append(out, netease.Podcast{ID: id})
-		}
-		return out
-	}
-	var tab podcastTab
-	tab.addHot(pods(1, 2, 3))
-	tab.addHot(pods(4, 2, 5))
-	var ids []int64
-	for _, p := range tab.hot {
-		ids = append(ids, p.ID)
-	}
-	if !slices.Equal(ids, []int64{1, 2, 3, 4, 5}) || tab.hotAt != 6 {
-		t.Fatalf("listed %v, next from %d", ids, tab.hotAt)
-	}
-}
-
 // A song row's album opens its page, not playing the song as the row's
 // click would.
 func TestAlbumLinkInRow(t *testing.T) {
@@ -626,7 +474,7 @@ func TestAlbumLinkInRow(t *testing.T) {
 	}
 }
 
-// catalogApp is an app with an artist, album, user and podcast loaded, and
+// catalogApp is an app with an artist, album and user loaded, and
 // searches for each kind, to look at.
 func catalogApp() *app {
 	a := newTestApp()
@@ -654,21 +502,6 @@ func catalogApp() *app {
 	a.albums[8] = &albumData{album: &netease.AlbumProfile{Album: al, Artists: []netease.Artist{band}, PublishTime: day, Description: "MyGO!!!!! 的第一张专辑。", Songs: songs}}
 	user := netease.User{UserID: 9, Nickname: "听歌的人", Signature: "在音乐里，寻找同路的人。", Follows: 12, Followeds: 24}
 	a.users[9] = &userData{user: &user, playlists: []netease.Playlist{{ID: 30, Name: "通勤路上", TrackCount: 40}, {ID: 31, Name: "睡前", TrackCount: 12}}}
-	pod := &netease.Podcast{ID: 5, Name: "夜航电台", Category: "情感", DJ: user, ProgramCount: 120, SubCount: 34000, Description: "每晚陪你说说话。"}
-	var programs []netease.Program
-	for i := range 4 {
-		p := netease.Program{ID: int64(40 + i), Name: fmt.Sprintf("第 %d 期：晚安", 120-i), Duration: 1800000, CreateTime: day - int64(i)*7*86400000}
-		p.MainSong.ID = int64(50 + i)
-		programs = append(programs, p)
-	}
-	a.podcasts[5] = &podcastData{podcast: pod, programs: programs, page: paged{loaded: true}}
-	var hot []netease.Podcast
-	for i, name := range []string{"深夜书店", "城市漫游", "慢慢说", "周末早餐", "通勤十分钟", "老唱片"} {
-		hot = append(hot, netease.Podcast{ID: int64(60 + i), Name: name, DJ: netease.User{Nickname: "主播"}, RcmdText: "陪你度过每个夜晚", PlayCount: float64(1e6 * (i + 1))})
-	}
-	subbed := *pod
-	subbed.LastProgram = programs[0].Name
-	a.podcastTab = &podcastTab{subs: []netease.Podcast{subbed}, picks: hot[:3], hot: hot, hotPage: paged{loaded: true}}
 	for _, res := range []struct {
 		kind netease.SearchType
 		res  netease.SearchResult
@@ -701,12 +534,10 @@ var catalogScenes = []struct {
 	{"artist-events", route{page: pageArtist, id: 7}, artistEvents},
 	{"album", route{page: pageAlbum, id: 8}, 0},
 	{"user", route{page: pageUser, id: 9}, 0},
-	{"podcast", route{page: pagePodcast, id: 5}, 0},
-	{"podcasts", route{page: pagePodcasts}, 0},
 }
 
-// With NM_FRAMES set, saves the pages of searches, artists, albums, users
-// and podcasts in the light and the dark.
+// With NM_FRAMES set, saves the pages of searches, artists, albums and users
+// in the light and the dark.
 func TestCatalogFrames(t *testing.T) {
 	dir := os.Getenv("NM_FRAMES")
 	if dir == "" {
@@ -732,8 +563,8 @@ func TestCatalogFrames(t *testing.T) {
 	}
 }
 
-// The pages of searches, artists, albums, users and podcasts ask for no
-// frames once shown.
+// The pages of searches, artists, albums and users ask for no frames once
+// shown.
 func TestCatalogFrameBudget(t *testing.T) {
 	for _, s := range catalogScenes {
 		a := catalogApp()

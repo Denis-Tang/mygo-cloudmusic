@@ -98,7 +98,10 @@ func (d *download) run(ctx context.Context, url string) {
 	defer d.release()
 	finish := func(err error) {
 		d.mu.Lock()
-		d.done, d.err = true, err
+		d.done = true
+		if err != nil || d.err == nil {
+			d.err = err
+		}
 		d.cond.Broadcast()
 		d.mu.Unlock()
 	}
@@ -140,10 +143,11 @@ func (d *download) run(ctx context.Context, url string) {
 		}
 		if err == io.EOF {
 			// Whole if as long as promised: the cache's.
+			var handErr error
 			if d.part != "" && (d.size <= 0 || d.n == d.size) {
-				d.hand()
+				handErr = d.hand()
 			}
-			finish(nil)
+			finish(handErr)
 			return
 		}
 		if err != nil {
@@ -187,7 +191,7 @@ func (d *download) toMemory() {
 // hand gives the song, all in, to the cache, and reads it from where it
 // is kept. Windows moves no file that is open: it closes the file first,
 // and opens it again where it went, while no one reads it.
-func (d *download) hand() {
+func (d *download) hand() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.file.Close()
@@ -195,12 +199,14 @@ func (d *download) hand() {
 	f, err := os.Open(path)
 	if err != nil {
 		d.file, d.n, d.done, d.err = nil, 0, true, err
-		return
+		d.cond.Broadcast()
+		return err
 	}
 	d.file = f
 	if ok {
 		d.part = ""
 	}
+	return nil
 }
 
 // Close stops the download and wakes its readers: the stream lets the
@@ -273,9 +279,19 @@ func (d *download) waitFor(n int64) int64 {
 	return d.n
 }
 
+// totalSize returns the download's expected byte size safely across goroutines.
+func (d *download) totalSize() int64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.size
+}
+
 // readAt reads into b what is in from off, as much as fits. Its caller
 // holds the lock.
 func (d *download) readAt(b []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, nil
+	}
 	n := min(int64(len(b)), d.n-off)
 	if n <= 0 {
 		return 0, nil
@@ -392,6 +408,8 @@ func openShared(dl *download, durationMs int64) (stream, error) {
 		s.spec, s.drop = nil, dl.release
 	case *flacStream:
 		s.spec, s.drop = nil, dl.release
+	case *m4aStream:
+		s.drop = dl.release
 	}
 	return s, nil
 }
@@ -406,7 +424,7 @@ type mp3Stream struct {
 	frames  int64 // the song's length in frames, from its duration
 	start   int64 // the first audio frame's byte, after the ID3 tag
 	pos     int64 // the frame decoded next
-	skip    int   // bytes of decoded audio to drop after a seek
+	skip    int64 // bytes of decoded audio to drop after a seek
 	buf     []byte
 	spec    *spectrum
 	drop    func() // lets the download go, as the stream closes
@@ -439,7 +457,12 @@ func id3Size(dl *download) int64 {
 
 func (s *mp3Stream) SampleRate() int { return s.rate }
 func (s *mp3Stream) Channels() int   { return 2 }
-func (s *mp3Stream) Len() int64      { return s.frames }
+func (s *mp3Stream) Len() int64 {
+	if s.frames <= 0 {
+		return -1
+	}
+	return s.frames
+}
 
 func (s *mp3Stream) Read(dst []float32) (int, error) {
 	n := len(dst) / 2 * 4
@@ -448,8 +471,8 @@ func (s *mp3Stream) Read(dst []float32) (int, error) {
 	}
 	b := s.buf[:n]
 	for s.skip > 0 {
-		got, err := io.ReadFull(s.dec, b[:min(n, s.skip)])
-		s.skip -= got
+		got, err := io.ReadFull(s.dec, b[:int(min(int64(n), s.skip))])
+		s.skip -= int64(got)
 		if err != nil {
 			s.skip = 0
 		}
@@ -480,13 +503,25 @@ func (s *mp3Stream) Read(dst []float32) (int, error) {
 const preroll = 4 * 1152
 
 func (s *mp3Stream) SetPosition(frame int64) error {
+	if frame < 0 {
+		frame = 0
+	}
 	var off int64
-	if from := frame - preroll; from > 0 && s.frames > 0 {
-		size := s.dl.size
+	skipFrames := min(frame, preroll)
+	if s.frames <= 0 {
+		// Unknown total length: decode from the start and skip to frame so
+		// seeks past preroll do not silently restart at 0:00.
+		skipFrames = frame
+	} else if from := min(frame-preroll, s.frames); from > 0 {
+		size := s.dl.totalSize()
 		if size <= 0 {
 			size = s.dl.waitFor(math.MaxInt64)
 		}
-		off = s.start + int64(float64(size-s.start)*float64(from)/float64(s.frames))
+		if size > s.start {
+			off = s.start + int64(float64(size-s.start)*float64(from)/float64(s.frames))
+		} else {
+			off = min(s.start, size)
+		}
 		off = findFrame(s.dl, off)
 	}
 	dec, err := gomp3.NewDecoder(&downloadReader{d: s.dl, pos: off})
@@ -494,9 +529,9 @@ func (s *mp3Stream) SetPosition(frame int64) error {
 		return err
 	}
 	s.dec, s.pos = dec, frame
-	// Drop what comes before frame: the preroll, or near the start, all
-	// of it from there.
-	s.skip = int(min(frame, preroll)) * 4
+	// Drop what comes before frame: the preroll, or near the start (or when
+	// total length is unknown), all of it from there.
+	s.skip = skipFrames * 4
 	return nil
 }
 

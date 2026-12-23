@@ -129,7 +129,7 @@ func (f *Filter) ResolveAI(songs []netease.Track) []int64 {
 }
 
 func filterable(t netease.Track) bool {
-	return t.ProgramID == 0 && t.ID >= 0
+	return t.ID >= 0
 }
 
 func (f *Filter) resolveAlbumTimes(songs []netease.Track) {

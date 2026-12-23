@@ -114,9 +114,9 @@ func TestWbiSign(t *testing.T) {
 	if got := wbiRid(params, testImgKey, testSubKey); got != "39aad60827ddcde6d9e5ee83b9ee682c" {
 		t.Fatalf("w_rid %q", got)
 	}
-	// The characters the signature leaves out of values.
+	// The characters the signature leaves out of values, and spaces encoded as %20.
 	filtered := url.Values{"keyword": {"a!b'c(d)e*f g"}, "wts": {"1794568000"}}
-	if got := wbiRid(filtered, testImgKey, testSubKey); got != "5fe51d3d9999498524f3f280cd61635c" {
+	if got := wbiRid(filtered, testImgKey, testSubKey); got != "9b142731a5bfb32c90099b9120bfd3d5" {
 		t.Fatalf("filtered w_rid %q", got)
 	}
 }
@@ -499,3 +499,86 @@ func TestReplyMidAsString(t *testing.T) {
 		t.Fatalf("reply %+v, want the id and the words", r)
 	}
 }
+
+// Subtitles parses Bilibili's BCC JSON object format ({"body":[...]}), strips
+// embedded newlines, upgrades http:// URLs, and never sends SESSDATA to CDN.
+func TestSubtitlesBCCAndNoCookieLeak(t *testing.T) {
+	SetSession("SESSDATA=topsecret; bili_jct=csrf")
+	t.Cleanup(func() { SetSession("") })
+
+	var sawCookie string
+	m := http.NewServeMux()
+	m.HandleFunc("/x/web-interface/nav", func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"code":-101,"data":{"wbi_img":{"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}`))
+	})
+	m.HandleFunc("/x/player/wbi/v2", func(w http.ResponseWriter, req *http.Request) {
+		w.Write([]byte(`{"code":0,"data":{"subtitle":{"subtitles":[{"lan":"zh-CN","subtitle_url":"http://aisubtitle.hdslb.com/bfs/subtitle/bcc.json"}]}}}`))
+	})
+	m.HandleFunc("/bfs/subtitle/bcc.json", func(w http.ResponseWriter, req *http.Request) {
+		sawCookie = req.Header.Get("Cookie")
+		w.Write([]byte(`{"font_size":0.4,"body":[{"from":-0.5,"to":1.0,"content":"line1\nline2"},{"from":12.34,"to":14.0,"content":"  "},{"from":65.25,"to":67.0,"content":"second"}]}`))
+	})
+	testAPI(t, m)
+
+	got, err := Subtitles(context.Background(), Video{Bvid: "BV1Gf4y1y7wc", CID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "[00:00.00]line1 line2\n[01:05.25]second\n"
+	if got != want {
+		t.Fatalf("lrc = %q, want %q", got, want)
+	}
+	if sawCookie != "" {
+		t.Fatalf("subtitle CDN request leaked Cookie header %q", sawCookie)
+	}
+}
+
+// Short links work without a scheme, reject redirects outside b23.tv/bilibili.com,
+// and ?p=N links inherit that page's duration rather than the whole video's.
+func TestResolveShortLinkSecurityAndPageDuration(t *testing.T) {
+	m, _ := mux(t)
+	m.HandleFunc("/bare", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "https://www.bilibili.com/video/BV1Gf4y1y7wc?p=2", http.StatusFound)
+	})
+	m.HandleFunc("/evil", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "http://127.0.0.1:8080/internal", http.StatusFound)
+	})
+	testAPI(t, m)
+
+	v, err := Resolve(context.Background(), "b23.tv/bare")
+	if err != nil {
+		t.Fatalf("bare short link: %v", err)
+	}
+	if v.CID != 281031531 {
+		t.Fatalf("cid = %d, want p2", v.CID)
+	}
+	if len(v.Pages) >= 2 && v.Pages[1].Duration > 0 && v.Duration != v.Pages[1].Duration {
+		t.Fatalf("p2 duration = %v, want page 2 duration %v", v.Duration, v.Pages[1].Duration)
+	}
+
+	if _, err := Resolve(context.Background(), "https://b23.tv/evil"); err == nil {
+		t.Fatal("evil redirect to 127.0.0.1 was not rejected")
+	}
+	if _, err := Resolve(context.Background(), "https://evil.example/?q=b23.tv/abc"); err == nil {
+		t.Fatal("non-b23.tv host containing b23.tv in query was not rejected")
+	}
+}
+
+// sessionFrom skips empty cookie values, backfills missing keys from the
+// callback URL, and returns empty if SESSDATA is absent.
+func TestSessionFromRequiresSESSDATAAndBackfills(t *testing.T) {
+	h := http.Header{}
+	h.Add("Set-Cookie", "sid=abc; Path=/")
+	h.Add("Set-Cookie", "SESSDATA=; Path=/")
+	got := sessionFrom(h, "https://passport.biligame.com/x?SESSDATA=realval&bili_jct=csrf")
+	if !strings.Contains(got, "SESSDATA=realval") || !strings.Contains(got, "sid=abc") || !strings.Contains(got, "bili_jct=csrf") {
+		t.Fatalf("sessionFrom = %q, want backfilled SESSDATA and bili_jct", got)
+	}
+
+	noSess := http.Header{}
+	noSess.Add("Set-Cookie", "sid=onlysid; Path=/")
+	if got := sessionFrom(noSess, "https://passport.biligame.com/x?bili_jct=csrf"); got != "" {
+		t.Fatalf("sessionFrom without SESSDATA = %q, want empty", got)
+	}
+}
+

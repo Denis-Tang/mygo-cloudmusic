@@ -159,3 +159,78 @@ func TestReadsM4A(t *testing.T) {
 		t.Fatalf("duration %v, want about a second", got[0].Duration)
 	}
 }
+
+// An .m4a that happens to contain MP3 frame-sync bytes still gets its length
+// from the MP4 header instead of estimating a wrong CBR MP3 duration.
+func TestM4ADurationIgnoresFakeMP3Sync(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sync.m4a")
+	writeM4A(t, path, 44100)
+	// Append a valid top-level MP4 "free" atom (~48 KiB) containing MP3 sync
+	// headers spaced by a valid 128 kbps 44.1 kHz frame length (417 bytes).
+	// Before the fix, duration() matched these bytes inside the first 64 KiB
+	// and reported ~4s instead of ~1s.
+	payload := make([]byte, 48<<10)
+	for off := 0; off+4 <= len(payload); off += 417 {
+		copy(payload[off:], []byte{0xff, 0xfb, 0x90, 0x00})
+	}
+	box := make([]byte, 8+len(payload))
+	binary.BigEndian.PutUint32(box[:4], uint32(len(box)))
+	copy(box[4:8], "free")
+	copy(box[8:], payload)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(box); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	got := Open([]string{dir}, "").Tracks()
+	if len(got) != 1 {
+		t.Fatalf("tracks: %d, want 1", len(got))
+	}
+	if got[0].Duration < 900*time.Millisecond || got[0].Duration > 1100*time.Millisecond {
+		t.Fatalf("duration %v, want about 1s from MP4 header", got[0].Duration)
+	}
+}
+
+// An MP3 with an ID3v2 tag larger than 64 KiB (e.g. embedded cover art) still
+// reports its exact audio duration without returning 0 or counting the tag bytes.
+func TestMP3DurationLargeID3v2Tag(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bigcover.mp3")
+	const tagPayload = 100 << 10 // 100 KiB (> 64 KiB initial read window)
+	const audioBytes = 160000    // 10s at 128 kbps
+
+	// Build an ID3v2.3 header with syncsafe tagPayload size.
+	header := []byte{
+		'I', 'D', '3', 3, 0, 0,
+		byte((tagPayload >> 21) & 0x7f),
+		byte((tagPayload >> 14) & 0x7f),
+		byte((tagPayload >> 7) & 0x7f),
+		byte(tagPayload & 0x7f),
+	}
+	tag := make([]byte, tagPayload)
+	// Valid MPEG1 Layer III, 128 kbps, 44.1 kHz, no padding -> 417-byte frames.
+	audio := make([]byte, audioBytes)
+	for off := 0; off+4 <= len(audio); off += 417 {
+		copy(audio[off:], []byte{0xff, 0xfb, 0x90, 0x00})
+	}
+	buf := make([]byte, 0, len(header)+len(tag)+len(audio))
+	buf = append(buf, header...)
+	buf = append(buf, tag...)
+	buf = append(buf, audio...)
+	writeFile(t, path, buf)
+
+	got := Open([]string{dir}, "").Tracks()
+	if len(got) != 1 {
+		t.Fatalf("tracks: %d, want 1", len(got))
+	}
+	if got[0].Duration != 10*time.Second {
+		t.Fatalf("duration %v, want 10s", got[0].Duration)
+	}
+}
+

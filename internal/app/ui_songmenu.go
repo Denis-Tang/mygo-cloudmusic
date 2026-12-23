@@ -70,12 +70,6 @@ func (a *app) songMenu(c *ui.Context, row ui.Element, tr *netease.Track, pid int
 			removeHere()
 			return
 		}
-		if tr.ProgramID != 0 {
-			item(iconCopy, "复制节目名", func() { copyText(tr.Name) })
-			item(iconLink, "复制链接", func() { copyText(tr.URL()) })
-			item(iconPodcast, "查看播客", func() { a.openPage(route{page: pagePodcast, id: tr.PodcastID}) })
-			return
-		}
 		item(iconCollect, "添加到歌单", func() { a.openCollect(tr); a.collecting.exclude = pid })
 		for _, ar := range tr.Artists {
 			if ar.ID != 0 {

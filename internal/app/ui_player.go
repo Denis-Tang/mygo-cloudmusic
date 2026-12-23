@@ -431,18 +431,14 @@ func (a *app) playerBar(c *ui.Context) {
 
 		// Collection, lyrics and volume.
 		ui.Row(c).Grow(1).Basis(0).MinWidth(controls).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(func() {
-			if tr != nil && tr.ProgramID == 0 && tr.ID > 0 {
+			if tr != nil && tr.ID > 0 {
 				a.collectButton(c, tr, p.muted)
 			}
 			lyr := p.muted
 			if a.nowPlaying {
 				lyr = p.accent
 			}
-			label := "歌词"
-			if tr != nil && tr.ProgramID != 0 {
-				label = "节目简介"
-			}
-			lb := iconButton(c.Key("lyrics"), iconLyrics, 20, lyr, label)
+			lb := iconButton(c.Key("lyrics"), iconLyrics, 20, lyr, "歌词")
 			lb.TextColor(lb.AnimateColor("fg", lyr, hoverFade))
 			if lb.Clicked() && tr != nil {
 				a.nowPlaying, a.npPane = true, a.lyricsPaneChosen()

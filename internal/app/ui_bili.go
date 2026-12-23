@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -130,8 +131,11 @@ func (a *app) loadBili(query string) {
 	// Another search is a new look: the preview the last video made goes,
 	// so the same video makes a fresh one.
 	a.biliPreview = nil
+	a.biliSeq++
+	seq := a.biliSeq
 	a.biliQuery, a.biliShown, a.biliLoading, a.biliErr = query, query, true, ""
 	a.biliUsers = nil
+	isLink := biliLink(query)
 	go func() {
 		defer diag.Recover("bili")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -139,7 +143,7 @@ func (a *app) loadBili(query string) {
 		var videos []bilibili.Video
 		var users []bilibili.User
 		var verr, uerr error
-		if biliLink(query) {
+		if isLink {
 			var v bilibili.Video
 			if v, verr = biliResolve(ctx, query); verr == nil {
 				videos = []bilibili.Video{v}
@@ -158,8 +162,11 @@ func (a *app) loadBili(query string) {
 			wg.Wait()
 		}
 		a.post(func() {
+			if seq != a.biliSeq {
+				return
+			}
 			a.biliLoading = false
-			if verr != nil && uerr != nil {
+			if (isLink && verr != nil) || (verr != nil && uerr != nil) {
 				diag.Errorf("bilibili search %q: %v", query, verr)
 				a.biliErr = biliMessage(verr)
 				a.redraw()
@@ -234,7 +241,8 @@ func biliProbeQuery(title string) string {
 		name := biliClean(m[1])
 		before := strings.TrimSpace(title[:strings.Index(title, m[0])])
 		if i := strings.LastIndexAny(before, "｜|"); i >= 0 {
-			before = before[i+len("｜"):]
+			_, sz := utf8.DecodeRuneInString(before[i:])
+			before = before[i+sz:]
 		}
 		before = strings.TrimSpace(strings.TrimRight(before, "-–—:： "))
 		if before != "" {
@@ -565,6 +573,8 @@ func (a *app) biliUserRow(c *ui.Context, u bilibili.User) {
 
 // backToBiliFeed puts the feed back where a search's results were.
 func (a *app) backToBiliFeed() {
+	a.biliSeq++
+	a.biliLoading = false
 	a.biliShown, a.biliQuery, a.biliTracks, a.biliHits, a.biliUsers = "", "", nil, nil, nil
 	a.biliErr = ""
 	a.redraw()

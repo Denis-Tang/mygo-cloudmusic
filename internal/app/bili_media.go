@@ -112,14 +112,22 @@ func (a *app) runBiliSlices(id int64, ffmpeg string) {
 	if pl == nil {
 		return
 	}
+	if a.biliSlicing == nil {
+		a.biliSlicing = map[int64]bool{}
+	}
+	if a.biliSlicing[id] {
+		return
+	}
 	stretches := biliStretches(pl)
 	items := make([]biliItem, len(stretches))
 	for k, i := range stretches {
 		items[k] = pl.Items[i]
 	}
+	a.biliSlicing[id] = true
 	a.toast = "正在准备音轨…"
 	go func() {
 		defer diag.Recover("bili-slices")
+		defer a.post(func() { delete(a.biliSlicing, id) })
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		dir, err := biliAudioDir()
@@ -127,6 +135,7 @@ func (a *app) runBiliSlices(id int64, ffmpeg string) {
 			a.post(func() { a.toast = "无法保存音轨：没有可用的缓存目录" })
 			return
 		}
+		cacheDir, _ := mygo.App.Path(mygo.PathCache)
 		files := map[string]string{}
 		cut, kept := 0, 0
 		for _, it := range items {
@@ -147,15 +156,23 @@ func (a *app) runBiliSlices(id int64, ffmpeg string) {
 					diag.Errorf("bili slice %q: %v", it.Track.Name, err)
 					continue
 				}
-				a.post(func() { a.keepBiliSliceFile(id, it.Track.Name, path) })
+				// Read tags/duration off the UI thread before posting to main.
+				if lt, ok := local.Read(path, cacheDir); ok {
+					origID, origName := it.Track.ID, it.Track.Name
+					a.post(func() { a.keepBiliSliceTrack(id, origID, origName, lt) })
+				}
 				cut++
 				continue
 			}
+			origID, startMs, endMs := it.Track.ID, it.Start, it.End
 			a.post(func() {
-				a.biliLocals[it.Track.ID] = player.Local{
+				if a.biliLocals == nil {
+					a.biliLocals = map[int64]player.Local{}
+				}
+				a.biliLocals[origID] = player.Local{
 					File:  src,
-					Start: time.Duration(it.Start) * time.Millisecond,
-					End:   time.Duration(it.End) * time.Millisecond,
+					Start: time.Duration(startMs) * time.Millisecond,
+					End:   time.Duration(endMs) * time.Millisecond,
 				}
 			})
 			kept++
@@ -178,21 +195,40 @@ func (a *app) runBiliSlices(id int64, ffmpeg string) {
 // keepBiliSliceFile puts the file a stretch was cut into among the
 // playlist's rows, and among the music of this machine.
 func (a *app) keepBiliSliceFile(id int64, name, path string) {
-	pl := a.biliPlaylist(id)
-	if pl == nil {
-		return
-	}
 	cacheDir, _ := mygo.App.Path(mygo.PathCache)
 	t, ok := local.Read(path, cacheDir)
 	if !ok {
 		return
 	}
+	a.keepBiliSliceTrack(id, 0, name, t)
+}
+
+func (a *app) keepBiliSliceTrack(id, origID int64, name string, t local.Track) {
+	pl := a.biliPlaylist(id)
+	if pl == nil {
+		return
+	}
+	if a.biliLocals == nil {
+		a.biliLocals = map[int64]player.Local{}
+	}
+	match := func(it *biliItem) bool {
+		if it.Video == nil || it.End <= it.Start {
+			return false
+		}
+		if origID != 0 {
+			return it.Track.ID == origID
+		}
+		return it.Track.Name == name
+	}
 	for i := range pl.Items {
 		it := &pl.Items[i]
-		if it.Video == nil || it.Track.Name != name || it.End <= it.Start {
+		if !match(it) {
 			continue
 		}
 		it.Track = localTrack(t)
+		// Clear Video so loadBiliPlaylists on restart keeps the cut local file
+		// instead of overwriting it with the full remote Bilibili video.
+		it.Video = nil
 		it.Start, it.End = 0, 0
 		a.biliLocals[it.Track.ID] = player.Local{File: t.Path, Cover: t.Cover, LRC: t.LRC}
 		break
@@ -200,17 +236,42 @@ func (a *app) keepBiliSliceFile(id int64, name, path string) {
 	a.saveBiliPlaylists()
 }
 
+// safeBvid validates a Bvid before using it as a cache filename.
+func safeBvid(bvid string) (string, bool) {
+	bvid = strings.TrimSpace(bvid)
+	if bvid == "" || strings.ContainsAny(bvid, `/\`+"\x00") || strings.Contains(bvid, "..") || filepath.Base(bvid) != bvid {
+		return "", false
+	}
+	return bvid, true
+}
+
 // sliceFileName is the name a stretch takes as a file: the song's, without
-// what a file name cannot hold.
+// what a file name cannot hold (including Windows reserved names/trailing dots).
 func sliceFileName(name string) string {
 	name = strings.TrimSpace(name)
 	replacer := strings.NewReplacer("/", "／", "\\", "＼", ":", "：", "*", "＊", "?", "？", "\"", "＂", "<", "＜", ">", "＞", "|", "｜")
 	name = replacer.Replace(name)
-	if name == "" {
+	name = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.TrimRight(strings.TrimSpace(name), ". ")
+	if name == "" || name == "." || name == ".." {
 		name = "音轨"
 	}
+	switch strings.ToUpper(name) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		name += "_"
+	}
 	if rs := []rune(name); len(rs) > 80 {
-		name = string(rs[:80])
+		name = strings.TrimRight(string(rs[:80]), ". ")
+		if name == "" {
+			name = "音轨"
+		}
 	}
 	return name
 }
@@ -230,9 +291,16 @@ func cutBiliSlice(ctx context.Context, ffmpeg, src string, it biliItem) (string,
 	// A file cut before, of the same stretch, is that one: collecting a
 	// playlist again cuts nothing twice.
 	cacheDir, _ := mygo.App.Path(mygo.PathCache)
-	for n := 2; ; n++ {
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			break
+	const maxSliceFiles = 1000
+	foundSlot := false
+	for n := 2; n <= maxSliceFiles+1; n++ {
+		_, statErr := os.Stat(path)
+		if statErr != nil {
+			if os.IsNotExist(statErr) {
+				foundSlot = true
+				break
+			}
+			return "", statErr
 		}
 		if t, ok := local.Read(path, cacheDir); ok {
 			if d := (it.End - it.Start) - t.Duration.Milliseconds(); d > -1500 && d < 1500 {
@@ -241,12 +309,23 @@ func cutBiliSlice(ctx context.Context, ffmpeg, src string, it biliItem) (string,
 		}
 		path = filepath.Join(dir, name+" ("+strconv.Itoa(n)+").m4a")
 	}
+	if !foundSlot {
+		return "", fmt.Errorf("切片文件重名过多：%s", name)
+	}
 	start := seconds(it.Start)
 	end := seconds(it.End)
 	artist := ""
 	if len(it.Track.Artists) > 0 {
 		artist = it.Track.Artists[0].Name
 	}
+	// Write to a sibling .part.m4a temp file so FFmpeg still picks the MP4 muxer
+	// and interrupted runs never leave a corrupt target .m4a behind.
+	tmpFile, err := os.CreateTemp(dir, ".slice-*.part.m4a")
+	if err != nil {
+		return "", err
+	}
+	tmp := tmpFile.Name()
+	tmpFile.Close()
 	args := []string{
 		"-y", "-ss", start, "-to", end, "-i", src,
 		"-vn", "-c", "copy",
@@ -258,8 +337,13 @@ func cutBiliSlice(ctx context.Context, ffmpeg, src string, it biliItem) (string,
 	if it.Track.Album.Name != "" {
 		args = append(args, "-metadata", "album="+it.Track.Album.Name)
 	}
-	args = append(args, path)
+	args = append(args, tmp)
 	if err := runFFmpeg(ctx, ffmpeg, args); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	// The cover beside the file, as the library reads one.
@@ -279,11 +363,15 @@ func seconds(ms int64) string {
 // bindBiliSlice makes a stretch play from the sound kept on this machine,
 // where it was kept whole.
 func (a *app) bindBiliSlice(v bilibili.Video, id int64, start, end int64) {
+	bvid, ok := safeBvid(v.Bvid)
+	if !ok {
+		return
+	}
 	dir, err := biliAudioDir()
 	if err != nil {
 		return
 	}
-	path := filepath.Join(dir, v.Bvid+".m4a")
+	path := filepath.Join(dir, bvid+".m4a")
 	if info, err := os.Stat(path); err != nil || info.Size() == 0 {
 		return
 	}
@@ -300,10 +388,14 @@ func (a *app) bindBiliSlice(v bilibili.Video, id int64, start, end int64) {
 // biliAudioFile keeps a video's sound whole under dir, once, and returns
 // its file.
 func biliAudioFile(ctx context.Context, dir string, v bilibili.Video) (string, error) {
+	bvid, ok := safeBvid(v.Bvid)
+	if !ok {
+		return "", fmt.Errorf("无效的视频 BV 号：%q", v.Bvid)
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, v.Bvid+".m4a")
+	path := filepath.Join(dir, bvid+".m4a")
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
 		return path, nil
 	}
@@ -328,11 +420,11 @@ func biliAudioFile(ctx context.Context, dir string, v bilibili.Video) (string, e
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusPartialContent {
 		return "", fmt.Errorf("音频下载失败（HTTP %d）", res.StatusCode)
 	}
-	tmp := path + ".part"
-	f, err := os.Create(tmp)
+	f, err := os.CreateTemp(dir, bvid+".*.part")
 	if err != nil {
 		return "", err
 	}
+	tmp := f.Name()
 	if _, err := io.Copy(f, res.Body); err != nil {
 		f.Close()
 		os.Remove(tmp)
@@ -342,7 +434,11 @@ func biliAudioFile(ctx context.Context, dir string, v bilibili.Video) (string, e
 		os.Remove(tmp)
 		return "", err
 	}
-	return path, os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
 }
 
 // biliSliceDialog asks whether to cut a playlist's stretches into files,
@@ -351,7 +447,7 @@ func (a *app) biliSliceDialog(c *ui.Context) {
 	p := a.pal
 	d := &a.biliSliceAsk
 	appDialog(c, "bili-slice", &d.open, ui.RGBA(0, 0, 0, 0.35), func(panel ui.Element) {
-		panel.Width(360).Padding(24).Radius(radiusPanel).Gap(12).
+		panel.Width(460).Padding(24).Radius(radiusPanel).Gap(12).
 			Background(p.bg).Border(1, p.hairline).Shadow(0, 24, 60, -12, ui.RGBA(0, 0, 0, 0.4))
 		ui.Text(c, "把音轨切成独立文件").FontSize(20).FontWeight(700)
 		ui.Text(c, fmt.Sprintf("这个歌单有 %d 段音轨。装好 FFmpeg 后，它们会切成独立音频文件，并出现在本地音乐里；不装则缓存整段音频，只在哔哩哔哩歌单里播放。", d.count)).
@@ -359,7 +455,7 @@ func (a *app) biliSliceDialog(c *ui.Context) {
 		if d.err != "" {
 			ui.Text(c, d.err).FontSize(14).TextColor(p.muted)
 		}
-		ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
+		ui.Row(c).Gap(10).Wrap().Justify(ui.End).Children(func() {
 			if pillButton(c.Key("later"), nil, "先缓存播放", p.hover.Over(p.bg), p.text).Clicked() {
 				d.open = false
 				a.runBiliSlices(d.playlist, "")

@@ -71,7 +71,7 @@ func saveBiliFollows(list []biliFollow) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o600)
+	return writeFileAtomic(path, b, 0o600)
 }
 
 // followed reports whether the uploader is followed.
@@ -90,6 +90,7 @@ func (a *app) followBili(u bilibili.User) {
 	if a.followed(u.Mid) {
 		return
 	}
+	wasEmpty := len(a.follows) == 0
 	f := biliFollow{Mid: u.Mid, Name: u.Name, Face: u.Face, Sign: u.Sign, Added: time.Now().Unix()}
 	for _, v := range u.Latest {
 		f.Seen = append(f.Seen, v.Bvid)
@@ -105,6 +106,9 @@ func (a *app) followBili(u bilibili.User) {
 	}
 	diag.Logf("bili follow %d (%s)", u.Mid, u.Name)
 	a.refreshBiliFeed()
+	if wasEmpty {
+		a.scheduleBiliPoll()
+	}
 	a.redraw()
 }
 
@@ -124,6 +128,9 @@ func (a *app) unfollowBili(mid int64) {
 	for _, v := range a.biliFeed {
 		if v.UpMid != mid {
 			keptFeed = append(keptFeed, v)
+		} else {
+			delete(a.biliNew, v.Bvid)
+			delete(a.biliNewMid, v.Bvid)
 		}
 	}
 	a.biliFeed = keptFeed
@@ -131,6 +138,11 @@ func (a *app) unfollowBili(mid int64) {
 		a.biliFilter = 0
 	}
 	a.rebuildFeedTracks()
+	a.biliNewNum = a.countNew()
+	if len(a.follows) == 0 && a.biliPoll != nil {
+		a.biliPoll.Stop()
+		a.biliPoll = nil
+	}
 	diag.Logf("bili unfollow %d", mid)
 	a.redraw()
 }
@@ -216,6 +228,9 @@ func (a *app) refreshBiliFeed() {
 				return
 			}
 			for _, g := range got {
+				if !a.followed(g.mid) {
+					continue
+				}
 				for i := range a.follows {
 					if a.follows[i].Mid == g.mid {
 						a.follows[i].Name, a.follows[i].Face = g.name, g.face
@@ -226,7 +241,11 @@ func (a *app) refreshBiliFeed() {
 						if a.biliNew == nil {
 							a.biliNew = map[string]bool{}
 						}
+						if a.biliNewMid == nil {
+							a.biliNewMid = map[string]int64{}
+						}
 						a.biliNew[v.Bvid] = true
+						a.biliNewMid[v.Bvid] = g.mid
 					}
 					a.addFeedVideo(v)
 				}
@@ -249,17 +268,32 @@ func (a *app) countNew() int {
 	return n
 }
 
-// markBiliSeen marks the feed as looked at: the badge goes, and the rows
-// keep their badge until the next look.
+// markBiliSeen marks the feed as looked at: the badge goes, and each video is
+// recorded only under its own uploader's Seen history.
 func (a *app) markBiliSeen() {
 	if a.biliNewNum == 0 && len(a.biliNew) == 0 {
 		return
 	}
 	unseen := a.biliNew
+	unseenMid := a.biliNewMid
 	a.biliNew = map[string]bool{}
+	a.biliNewMid = map[string]int64{}
 	a.biliNewNum = 0
+	feedMid := make(map[string]int64, len(a.biliFeed))
+	for _, v := range a.biliFeed {
+		if v.UpMid != 0 {
+			feedMid[v.Bvid] = v.UpMid
+		}
+	}
 	for i := range a.follows {
 		for bvid := range unseen {
+			owner := unseenMid[bvid]
+			if owner == 0 {
+				owner = feedMid[bvid]
+			}
+			if owner != 0 && a.follows[i].Mid != owner {
+				continue
+			}
 			seen := false
 			for _, id := range a.follows[i].Seen {
 				if id == bvid {
@@ -285,12 +319,16 @@ func (a *app) markBiliSeen() {
 func (a *app) scheduleBiliPoll() {
 	if a.biliPoll != nil {
 		a.biliPoll.Stop()
+		a.biliPoll = nil
 	}
-	if len(a.follows) == 0 {
+	if a.quitting || len(a.follows) == 0 {
 		return
 	}
 	a.biliPoll = time.AfterFunc(biliPollEvery, func() {
 		mygo.RunOnMain(func() {
+			if a.quitting || len(a.follows) == 0 {
+				return
+			}
 			a.refreshBiliFeed()
 			a.scheduleBiliPoll()
 		})
@@ -304,6 +342,8 @@ func (a *app) searchBiliUsers(q string) {
 	if q == "" {
 		return
 	}
+	a.biliSeq++
+	seq := a.biliSeq
 	a.biliShown, a.biliQuery, a.biliLoading, a.biliErr = q, q, true, ""
 	a.biliUsers, a.biliHits = nil, nil
 	go func() {
@@ -312,6 +352,9 @@ func (a *app) searchBiliUsers(q string) {
 		defer cancel()
 		users, err := biliSearchUsers(ctx, q, 1)
 		a.post(func() {
+			if seq != a.biliSeq {
+				return
+			}
 			a.biliLoading = false
 			if err != nil {
 				diag.Errorf("bilibili users %q: %v", q, err)
