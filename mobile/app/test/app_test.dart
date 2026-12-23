@@ -10,20 +10,37 @@ import 'package:mygomusic/now_playing.dart';
 
 final calls = <MethodCall>[];
 
+/// What the kernel was asked, with its arguments.
+final asked = <(String, Map<String, dynamic>)>[];
+
 Map<String, dynamic> song(int i) => {'id': i, 'name': '歌$i', 'artist': '歌手$i', 'album': '', 'cover': '', 'duration': 200000, 'playable': true};
 
 /// A phone or tablet whose kernel gives forty songs a list and no covers.
-Future<void> start(WidgetTester t, Size size) async {
+/// Signed in, the listener has liked songs, a playlist and a saved one.
+Future<void> start(WidgetTester t, Size size, {bool signedIn = false}) async {
   t.view
     ..physicalSize = size
     ..devicePixelRatio = 1;
   addTearDown(t.view.reset);
   calls.clear();
+  asked.clear();
   final m = t.binding.defaultBinaryMessenger;
   m.setMockMethodCallHandler(const MethodChannel('mygo/kernel'), (c) async {
+    asked.add((c.method, jsonDecode(c.arguments)));
+    if (c.method == 'addSong' && jsonDecode(c.arguments)['song'] == 2) return jsonEncode({'error': '这首歌已经在歌单里了'});
     final ok = switch (c.method) {
       'daily' => [for (var i = 1; i <= 40; i++) song(i)],
-      'featured' => [
+      'account' when signedIn => {'userId': 7, 'nickname': '听众', 'avatarUrl': ''},
+      'mine' => [
+        {'id': 1, 'name': '听众喜欢的音乐', 'liked': true, 'creatorId': 7, 'trackCount': 3},
+        {'id': 2, 'name': '自己的', 'creatorId': 7, 'trackCount': 2},
+        {'id': 3, 'name': '别人的', 'creatorId': 8, 'creator': '某人', 'saved': true},
+      ],
+      'playlist' => {
+        'playlist': {'id': 2, 'name': '自己的', 'creatorId': 7, 'trackCount': 2},
+        'tracks': [song(1), song(2)],
+      },
+      'featured' || 'recommend' => [
         for (var i = 1; i <= 12; i++) {'id': i, 'name': '歌单$i', 'cover': ''},
       ],
       'lyrics' => [],
@@ -178,18 +195,135 @@ void main() {
     expect(ms, inInclusiveRange(80000, 105000));
   });
 
+  // A song is kept in the playlist chosen, and where NetEase refuses, the
+  // listener is told why.
+  testWidgets('song is kept in a playlist', (t) async {
+    await start(t, const Size(390, 844), signedIn: true);
+    await t.tap(label('每日推荐'));
+    await t.pumpAndSettle();
+    for (final (i, says) in [(1, '已收藏到「自己的」'), (2, '这首歌已经在歌单里了')]) {
+      await t.tap(label('歌$i的更多操作'));
+      await t.pumpAndSettle();
+      await t.tap(label('收藏到歌单'));
+      await t.pumpAndSettle();
+      expect(label('别人的'), findsNothing);
+      await t.tap(label('自己的'));
+      await t.pumpAndSettle();
+      expect(asked.lastWhere((a) => a.$1 == 'addSong').$2, {'id': 2, 'song': i});
+      expect(find.text(says), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+    }
+  });
+
+  // A song taken out of a playlist leaves its list; one of someone else's
+  // cannot be.
+  testWidgets('song is taken out of a playlist', (t) async {
+    await start(t, const Size(390, 844), signedIn: true);
+    await t.tap(label('我的'));
+    await t.pumpAndSettle();
+    // Those saved from others are looked at apart.
+    expect(label('别人的，某人'), findsNothing);
+    await t.tap(find.text('我收藏的 1'));
+    await t.pumpAndSettle();
+    expect(label('自己的，2 首'), findsNothing);
+    expect(label('别人的，某人'), findsOneWidget);
+    await t.tap(find.text('我创建的 1'));
+    await t.pumpAndSettle();
+    await t.tap(label('自己的，2 首'));
+    await t.pumpAndSettle();
+    await t.tap(label('歌1的更多操作'));
+    await t.pumpAndSettle();
+    await t.tap(label('从歌单中移除'));
+    await t.pumpAndSettle();
+    expect(asked.where((a) => a.$1 == 'takeSongAway').single.$2, {'id': 2, 'song': 1});
+    expect(label('歌1，歌手1'), findsNothing);
+    expect(label('歌2，歌手2'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+  });
+
+  // A song goes after the one that plays from its menu.
+  testWidgets('song is queued next', (t) async {
+    await start(t, const Size(390, 844));
+    await t.tap(label('播放每日推荐'));
+    await t.pumpAndSettle();
+    await t.tap(label('每日推荐'));
+    await t.pumpAndSettle();
+    await t.tap(label('歌3的更多操作'));
+    await t.pumpAndSettle();
+    await t.tap(label('下一首播放'));
+    await t.pumpAndSettle();
+    expect(calls.last.method, 'add');
+    final a = jsonDecode(calls.last.arguments);
+    expect([a['next'], a['tracks'].single['id']], [true, 3]);
+    await t.pump(const Duration(seconds: 2));
+  });
+
+  // A sheet follows the finger: a short drag springs back, a long one or a
+  // flick closes it, and closing it chooses nothing.
+  testWidgets('sheet closes by a drag down', (t) async {
+    await start(t, const Size(390, 844));
+    await t.tap(label('播放每日推荐'));
+    await t.pumpAndSettle();
+    await t.tap(label('正在播放：歌1，歌手1'));
+    await t.pumpAndSettle();
+    calls.clear();
+    for (final (dy, stays) in [(40.0, true), (300.0, false)]) {
+      if (find.text('标准').evaluate().isEmpty) await t.tap(label('音质：极高'));
+      await t.pumpAndSettle();
+      await t.timedDrag(find.text('音质'), Offset(0, dy), const Duration(milliseconds: 800));
+      await t.pumpAndSettle();
+      expect(find.text('标准'), stays ? findsOneWidget : findsNothing);
+    }
+    expect(calls, isEmpty);
+    expect(find.byType(NowPlaying), findsOneWidget);
+  });
+
+  // Turning a filter off is kept, and the day's songs are asked for again
+  // without it.
+  testWidgets('filter is turned off', (t) async {
+    final kept = <Object?>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('mygo/settings'), (c) async {
+      if (c.method == 'set') kept.add(c.arguments);
+      return null;
+    });
+    await start(t, const Size(390, 1600));
+    await t.tap(label('设置'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: label('拦截 AI 歌曲'), matching: find.byType(CupertinoSwitch)));
+    await t.pumpAndSettle();
+    expect(kept, [
+      ['byAI', false],
+    ]);
+    expect(asked.lastWhere((a) => a.$1 == 'daily').$2, {'byDate': true, 'byAI': false});
+    settings.set('byAI', true);
+    await t.pumpAndSettle();
+  });
+
   // Nothing overflows on phones and tablets, upright, sideways or split,
   // with larger text too.
   for (final size in const [Size(360, 640), Size(390, 844), Size(844, 390), Size(826, 1239), Size(1239, 826), Size(600, 826)]) {
     testWidgets('fits ${size.width.toInt()}x${size.height.toInt()}', (t) async {
       t.platformDispatcher.textScaleFactorTestValue = 1.3;
       addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
-      await start(t, size);
+      await start(t, size, signedIn: true);
+      for (final tab in ['我的', '首页']) {
+        if (label(tab).evaluate().isEmpty) await t.tap(label('展开标签栏'));
+        await t.pumpAndSettle();
+        await t.tap(label(tab));
+        await t.pumpAndSettle();
+      }
+      await t.tap(label('设置').first);
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await t.tap(label('播放每日推荐'));
       await t.pumpAndSettle();
       await t.tap(label('正在播放：歌1，歌手1'));
       await t.pumpAndSettle();
       expect(find.byType(NowPlaying), findsOneWidget);
+      await t.tap(label('更多'));
+      await t.pumpAndSettle();
+      expect(find.text('评论'), findsOneWidget);
     });
   }
 }

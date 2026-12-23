@@ -3,6 +3,7 @@ package com.denistang.mygomusic
 import android.content.ComponentName
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -42,6 +43,27 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(messenger, "mygo/settings").setMethodCallHandler { call, result ->
+            Settings.open(this)
+            when (call.method) {
+                "all" -> result.success(Settings.all().toString())
+                "set" -> try {
+                    val (name, value) = call.arguments as List<*>
+                    Settings.set(name as String, value!!)
+                    if (name == "cacheMB") work.execute { PlaybackService.keepTo(value as Int) }
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("settings", e.message, null)
+                }
+                "kept" -> result.success(PlaybackService.songsKept())
+                "forget" -> work.execute {
+                    PlaybackService.forgetSongs()
+                    main.post { result.success(null) }
+                }
+                "version" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(messenger, "mygo/player").setMethodCallHandler { call, result ->
             withService { s ->
                 if (s == null) result.error("player", "no service", null) else try {
@@ -55,7 +77,7 @@ class MainActivity : FlutterActivity() {
         EventChannel(messenger, "mygo/player/events").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, sink: EventChannel.EventSink) {
                 events = sink
-                withService { if (it != null) send(it, true) }
+                withService { if (it != null) send(it, true, true) }
             }
 
             override fun onCancel(arguments: Any?) {
@@ -96,8 +118,15 @@ class MainActivity : FlutterActivity() {
             "play" -> {
                 val a = JSONObject(call.arguments as String)
                 val tracks = a.getJSONArray("tracks")
-                s.start((0 until tracks.length()).map(tracks::getJSONObject), a.getInt("index"), a.optBoolean("shuffle"))
+                s.start((0 until tracks.length()).map(tracks::getJSONObject), a.getInt("index"), a.optBoolean("shuffle"), a.optBoolean("radio"))
             }
+            "add" -> {
+                val a = JSONObject(call.arguments as String)
+                val tracks = a.getJSONArray("tracks")
+                s.add((0 until tracks.length()).map(tracks::getJSONObject), a.getBoolean("next"))
+            }
+            "remove" -> s.remove(call.arguments as Int)
+            "sleep" -> { Commands.sleep(s, (call.arguments as Int).toDouble()); send(s, false) }
             "toggle" -> if (p.isPlaying || p.playWhenReady && p.playbackState == Player.STATE_BUFFERING) p.pause() else {
                 s.asked(true)
                 if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
@@ -106,7 +135,7 @@ class MainActivity : FlutterActivity() {
             }
             "next" -> { s.asked(false); p.seekToNextMediaItem(); p.prepare(); p.play() }
             "previous" -> { s.asked(false); p.seekToPrevious(); p.prepare(); p.play() }
-            "jump" -> { s.asked(true); p.seekToDefaultPosition(call.arguments as Int); p.prepare(); p.play() }
+            "jump" -> s.jump(call.arguments as Int)
             "seek" -> p.seekTo((call.arguments as Number).toLong())
             "shuffle" -> s.shuffle(call.arguments as Boolean)
             "repeat" -> p.repeatMode = call.arguments as Int
@@ -127,9 +156,9 @@ class MainActivity : FlutterActivity() {
         watched = s.player.also { it.addListener(listener) }
     }
 
-    private var sentCount = -1
+    private var sent: List<Any?> = emptyList()
 
-    private fun send(s: PlaybackService, queue: Boolean) {
+    private fun send(s: PlaybackService, queue: Boolean, all: Boolean = false) {
         val sink = events ?: return
         val p = s.player
         val o = JSONObject()
@@ -139,14 +168,16 @@ class MainActivity : FlutterActivity() {
             .put("position", p.currentPosition)
             .put("duration", if (p.duration == C.TIME_UNSET) 0 else p.duration)
             .put("shuffle", p.shuffleModeEnabled).put("repeat", p.repeatMode)
-            .put("level", PlaybackService.level)
+            .put("level", PlaybackService.level).put("radio", s.radio)
+            .put("sleep", if (Commands.sleepsAt == 0L) 0 else (Commands.sleepsAt - SystemClock.elapsedRealtime()).coerceAtLeast(1))
             .put("error", s.lastError ?: "")
         // Durations arriving change the timeline too: the songs go only as they change.
-        if (queue || sentCount != p.mediaItemCount) {
-            sentCount = p.mediaItemCount
-            val list = JSONArray()
-            for (i in 0 until p.mediaItemCount) (p.getMediaItemAt(i).localConfiguration?.tag as? JSONObject)?.let { list.put(it) }
-            o.put("queue", list)
+        if (queue || sent.size != p.mediaItemCount) {
+            val now = (0 until p.mediaItemCount).map { p.getMediaItemAt(it).localConfiguration?.tag }
+            if (all || now.size != sent.size || now.indices.any { now[it] !== sent[it] }) {
+                sent = now
+                o.put("queue", JSONArray(now.filterIsInstance<JSONObject>()))
+            }
         }
         sink.success(o.toString())
     }

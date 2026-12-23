@@ -9,7 +9,10 @@ import 'api.dart';
 import 'cover.dart';
 import 'motion.dart';
 import 'now_playing.dart';
+import 'library.dart';
 import 'pages.dart';
+import 'settings_page.dart';
+import 'sheet.dart';
 
 /// Pictures are asked for as the desktop asks (internal/netease).
 class _Browser extends HttpOverrides {
@@ -23,6 +26,7 @@ void main() {
   HttpOverrides.global = _Browser();
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  settings.load();
   session.load();
   runApp(const MusicApp());
 }
@@ -31,7 +35,22 @@ class MusicApp extends StatelessWidget {
   const MusicApp({super.key});
 
   @override
-  Widget build(BuildContext context) => CupertinoApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, _) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        platformBrightness: switch (settings.theme) {
+          'light' => Brightness.light,
+          'dark' => Brightness.dark,
+          _ => null,
+        },
+      ),
+      child: _app(context),
+    ),
+  );
+
+  Widget _app(BuildContext context) => CupertinoApp(
+    navigatorKey: root,
     title: 'MyGo 云音乐',
     debugShowCheckedModeBanner: false,
     locale: const Locale('zh', 'CN'),
@@ -90,7 +109,18 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
   Rect? _coverTo;
 
   @override
+  void initState() {
+    super.initState();
+    session.addListener(followAccount);
+    goTo = (page) {
+      if (_wantOpen) _setOpen(false);
+      _nav[_tab].currentState?.push(CupertinoPageRoute(builder: (_) => page));
+    };
+  }
+
+  @override
   void dispose() {
+    session.removeListener(followAccount);
     _open.dispose();
     _fold.dispose();
     super.dispose();
@@ -197,6 +227,12 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                       ? _small + _edge
                       : _tabBar + _edge + (has ? _mini + 8 : 0));
               final left = wide && _sidebar ? _side : 0.0;
+              // Wholly covered by the playing page, what is below is not drawn.
+              Widget below(Widget child) => AnimatedBuilder(
+                animation: _open,
+                builder: (_, child) => Offstage(offstage: has && _wantOpen && _open.value >= 1, child: child),
+                child: child,
+              );
               return ColoredBox(
                 color: look.bg,
                 child: Stack(
@@ -208,25 +244,27 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                       top: 0,
                       bottom: 0,
                       width: box.maxWidth - left,
-                      child: BarRoom(
-                        bottom: room,
-                        child: NotificationListener<ScrollUpdateNotification>(
-                          onNotification: wide ? null : _scrolled,
-                          child: Stack(
-                            children: [
-                              for (var i = 0; i < _tabs.length; i++)
-                                if (_built.contains(i))
-                                  Offstage(
-                                    offstage: i != _tab,
-                                    child: TickerMode(
-                                      enabled: i == _tab,
-                                      child: Navigator(
-                                        key: _nav[i],
-                                        onGenerateRoute: (_) => CupertinoPageRoute(builder: (_) => const [HomePage(), MinePage(), SearchPage()][i]),
+                      child: below(
+                        BarRoom(
+                          bottom: room,
+                          child: NotificationListener<ScrollUpdateNotification>(
+                            onNotification: wide ? null : _scrolled,
+                            child: Stack(
+                              children: [
+                                for (var i = 0; i < _tabs.length; i++)
+                                  if (_built.contains(i))
+                                    Offstage(
+                                      offstage: i != _tab,
+                                      child: TickerMode(
+                                        enabled: i == _tab,
+                                        child: Navigator(
+                                          key: _nav[i],
+                                          onGenerateRoute: (_) => CupertinoPageRoute(builder: (_) => const [HomePage(), MinePage(), SearchPage()][i]),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -300,6 +338,22 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                 ),
               ),
             ),
+          const Spacer(),
+          Pressable(
+            label: '设置',
+            onTap: () => goTo(const SettingsPage()),
+            child: SizedBox(
+              height: 46,
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  Icon(CupertinoIcons.gear, size: 20, color: look.muted),
+                  const SizedBox(width: 12),
+                  Text('设置', style: TextStyle(color: look.text, fontSize: 16)),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     ),
@@ -350,7 +404,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     final to = at == null || player.playing ? at : Rect.fromCenter(center: at.center, width: at.width * 0.86, height: at.height * 0.86);
     return Stack(
       children: [
-        if (!wide) Positioned.fromRect(rect: tabs.shift(Offset(0, open * 140)), child: _glass(look, tabs.height / 2.3, _tabRow(look, f, tabs.width))),
+        if (!wide && open < 1) Positioned.fromRect(rect: tabs.shift(Offset(0, open * 140)), child: _glass(look, tabs.height / 2.3, _tabRow(look, f, tabs.width))),
         if (has && (!showing || _lifting)) Positioned.fromRect(key: const ValueKey('bar'), rect: mini, child: _glass(look, mini.height / 2.6, _miniRow(look, true))),
         if (showing) ...[
           Positioned.fill(
@@ -365,6 +419,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
                 _setOpen(v.abs() > 0.7 ? v > 0 : _open.value > 0.72, v);
               },
               child: ClipPath(
+                clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
                 clipper: ShapeBorderClipper(shape: corners(radius)),
                 child: Stack(
                   children: [

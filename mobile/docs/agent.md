@@ -50,4 +50,6 @@ am broadcast -a com.denistang.mygomusic.COMMAND -d 'mygomusic://next' -p com.den
 
 系统助手用安卓标准的 `android.media.action.MEDIA_PLAY_FROM_SEARCH` 也可以点歌。
 
+在云音乐的“设置 → 允许其他应用点歌”里可以整个关掉，关掉后所有指令都回答 `error`。
+
 链接不能点红心、改歌单、退出登录，也读不到账号信息。网页打不开这种链接，只有设备上的应用可以。

@@ -93,6 +93,11 @@ type request struct {
 	Level string `json:"level"`
 	Limit int    `json:"limit"`
 	Like  bool   `json:"like"`
+	// On keeps, follows or saves; off undoes it.
+	On     bool   `json:"on"`
+	Song   int64  `json:"song"`
+	Offset int    `json:"offset"`
+	Kind   string `json:"kind"`
 	// What an agent asks to hear: see find.
 	Title    string `json:"title"`
 	Artist   string `json:"artist"`
@@ -176,6 +181,9 @@ type Track struct {
 	Duration int64  `json:"duration"`
 	Playable bool   `json:"playable"`
 	Reason   string `json:"reason,omitempty"`
+	// Who sings it and where it is from, to go to.
+	Artists []netease.Artist `json:"artists"`
+	AlbumID int64            `json:"albumId"`
 }
 
 func tracks(in []netease.Track, err error) (any, error) {
@@ -183,7 +191,7 @@ func tracks(in []netease.Track, err error) (any, error) {
 	for i := range in {
 		t := &in[i]
 		out[i] = Track{t.ID, t.Name, t.ArtistNames(), t.Album.Name,
-			strings.Replace(t.Album.PicURL, "http://", "https://", 1), t.Duration, t.Playable(), t.Reason}
+			secure(t.Album.PicURL), t.Duration, t.Playable(), t.Reason, t.Artists, t.Album.ID}
 	}
 	return out, err
 }
@@ -196,10 +204,11 @@ type Playlist struct {
 	Liked      bool   `json:"liked"`
 	Saved      bool   `json:"saved"`
 	Creator    string `json:"creator"`
+	CreatorID  int64  `json:"creatorId"`
 }
 
 func card(p *netease.Playlist, saved bool) Playlist {
-	return Playlist{p.ID, p.Name, strings.Replace(p.Cover(), "http://", "https://", 1), p.TrackCount, p.SpecialType == 5, saved, p.Creator.Nickname}
+	return Playlist{p.ID, p.Name, secure(p.Cover()), p.TrackCount, p.SpecialType == 5, saved, p.Creator.Nickname, p.Creator.UserID}
 }
 
 func playlists(in []netease.Playlist, err error) (any, error) {
@@ -236,18 +245,7 @@ func daily(a request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	filterMu.Lock()
-	f := filter
-	filterMu.Unlock()
-	if f != nil && (a.ByDate || a.ByAI) {
-		options := trackfilter.Options{ByDate: a.ByDate, ByAI: a.ByAI}
-		if a.ByAI {
-			f.ResolveAI(songs)
-		}
-		songs = f.Apply(songs, options)
-		_ = f.Store.Save()
-	}
-	return tracks(songs, nil)
+	return tracks(filtered(songs, a), nil)
 }
 
 func lyric(a request) (any, error) {

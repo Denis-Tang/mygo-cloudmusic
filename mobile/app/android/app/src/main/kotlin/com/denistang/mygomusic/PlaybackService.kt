@@ -21,9 +21,11 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -42,7 +44,41 @@ import com.google.common.util.concurrent.SettableFuture
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.TreeSet
 import java.util.concurrent.Executors
+
+/** Lets go of the songs heard longest ago, as Media3's own does, to a size that can change. */
+@OptIn(UnstableApi::class)
+class Keeper(@Volatile var max: Long) : CacheEvictor {
+    private val spans = TreeSet<CacheSpan> { a, b -> a.lastTouchTimestamp.compareTo(b.lastTouchTimestamp).takeIf { it != 0 } ?: a.compareTo(b) }
+    private var size = 0L
+
+    override fun requiresCacheSpanTouches() = true
+    override fun onCacheInitialized() {}
+    override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) {
+        if (length != C.LENGTH_UNSET.toLong()) fit(cache, length)
+    }
+
+    override fun onSpanAdded(cache: Cache, span: CacheSpan) {
+        spans.add(span)
+        size += span.length
+        fit(cache, 0)
+    }
+
+    override fun onSpanRemoved(cache: Cache, span: CacheSpan) {
+        spans.remove(span)
+        size -= span.length
+    }
+
+    override fun onSpanTouched(cache: Cache, old: CacheSpan, new: CacheSpan) {
+        onSpanRemoved(cache, old)
+        onSpanAdded(cache, new)
+    }
+
+    fun fit(cache: Cache, more: Long) {
+        while (size + more > max && spans.isNotEmpty()) cache.removeSpan(spans.first())
+    }
+}
 
 /** Plays the queue, on screen or off it, with the system's media controls. */
 @OptIn(UnstableApi::class)
@@ -52,6 +88,19 @@ class PlaybackService : MediaSessionService() {
             private set
         var level = "exhigh"
         private var cache: SimpleCache? = null
+        private val keeper by lazy { Keeper(Settings.number("cacheMB").toLong() shl 20) }
+
+        fun songsKept() = cache?.cacheSpace ?: 0
+
+        /** Keeps songs up to the size chosen. */
+        fun keepTo(mb: Int) {
+            keeper.max = mb.toLong() shl 20
+            cache?.let { synchronized(it) { keeper.fit(it, 0) } }
+        }
+
+        fun forgetSongs() {
+            cache?.let { c -> c.keys.toList().forEach(c::removeResource) }
+        }
 
         /** Songs kept at a quality an account decides are another account's: they go as it changes. */
         fun forgetLossless() {
@@ -99,8 +148,9 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Kernel.setup(applicationContext)
+        Settings.open(this)
         val songs = cache ?: SimpleCache(
-            File(cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(1L shl 30), StandaloneDatabaseProvider(applicationContext)
+            File(cacheDir, "songs"), keeper, StandaloneDatabaseProvider(applicationContext)
         ).also { cache = it }
         val resolving = ResolvingDataSource.Factory(
             DefaultHttpDataSource.Factory().setConnectTimeoutMs(8000).setReadTimeoutMs(15000)
@@ -176,9 +226,19 @@ class PlaybackService : MediaSessionService() {
         main.postDelayed(saver, 15_000)
     }
 
+    /** Set while the queue is the personal radio, which goes on with more songs. */
+    var radio = false
+        private set
+    private var tuning = false
+
     /** Plays [tracks] from [at]. */
-    fun start(tracks: List<JSONObject>, at: Int, shuffled: Boolean) {
+    fun start(tracks: List<JSONObject>, at: Int, shuffled: Boolean, radio: Boolean = false) {
         asked(true)
+        this.radio = radio
+        if (radio) {
+            player.shuffleModeEnabled = false
+            player.repeatMode = Player.REPEAT_MODE_OFF
+        }
         player.setMediaItems(tracks.map(::item), at, C.TIME_UNSET)
         shuffleFrom(at)
         if (shuffled) {
@@ -187,6 +247,32 @@ class PlaybackService : MediaSessionService() {
         }
         player.prepare()
         player.play()
+    }
+
+    /** Asks for more of the radio before its last songs play. */
+    private fun tune() {
+        if (!radio || tuning) return
+        val order = if (player.shuffleModeEnabled) shuffled() else IntArray(player.mediaItemCount) { it }
+        if (order.size - order.indexOf(player.currentMediaItemIndex) > 2) return
+        tuning = true
+        Thread {
+            val more = runCatching { Commands.radio() }.onFailure { Log.w("MyGo", "radio: ${it.message}") }.getOrNull()
+            main.post {
+                tuning = false
+                if (instance !== this || !radio || more == null) return@post
+                val have = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
+                val new = more.filter { it.getLong("id").toString() !in have }
+                if (new.isNotEmpty()) add(new, false)
+                // The last song ended while these were on their way.
+                if (new.isNotEmpty() && player.playbackState == Player.STATE_ENDED && player.playWhenReady) player.seekToNextMediaItem()
+            }
+        }.start()
+    }
+
+    fun remove(at: Int) {
+        if (at !in 0 until player.mediaItemCount) return
+        player.removeMediaItem(at)
+        save()
     }
 
     /** Puts [tracks] after the song that plays, or at the queue's end. */
@@ -216,19 +302,31 @@ class PlaybackService : MediaSessionService() {
         save()
     }
 
-    /** Set while the song that plays is at a quality no longer chosen: it follows once left. */
-    private var stale = false
-
+    /**
+     * Has the songs beside the one that plays stream at the quality chosen. Those further off follow
+     * as they come near: changing a long queue at once would hold the interface up.
+     */
     private fun freshen() {
-        val at = player.currentMediaItemIndex
-        val old = (0 until player.mediaItemCount).filter { levelOf(player.getMediaItemAt(it).localConfiguration!!.uri) != level }
-        stale = at in old
+        fresh(player.nextMediaItemIndex)
+        fresh(player.previousMediaItemIndex)
+    }
+
+    private fun fresh(at: Int) {
+        if (at !in 0 until player.mediaItemCount || at == player.currentMediaItemIndex) return
+        val c = player.getMediaItemAt(at).localConfiguration ?: return
+        if (levelOf(c.uri) == level) return
         val order = shuffled()
-        for (range in listOf(at + 1 until player.mediaItemCount, 0 until at)) {
-            if (old.none { it in range }) continue
-            player.replaceMediaItems(range.first, range.last + 1, range.map { item(player.getMediaItemAt(it).localConfiguration!!.tag as JSONObject) })
-        }
+        player.replaceMediaItem(at, item(c.tag as JSONObject))
         if (order.size == player.mediaItemCount) player.setShuffleOrder(DefaultShuffleOrder(order, System.nanoTime()))
+    }
+
+    /** Plays the queue's song at [at]. */
+    fun jump(at: Int) {
+        asked(true)
+        fresh(at)
+        player.seekToDefaultPosition(at)
+        player.prepare()
+        player.play()
     }
 
     /** The order songs play in when shuffled. */
@@ -268,8 +366,12 @@ class PlaybackService : MediaSessionService() {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             Log.i("MyGoPerf", "track song=${item?.mediaId} index=${player.currentMediaItemIndex} reason=$reason")
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) picked = false
-            if (stale) main.post { freshen() }
             save()
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED))
+                main.post { if (instance === this@PlaybackService) { freshen(); tune() } }
         }
 
         // Paused, nothing else would keep these before the system ends the app.
@@ -311,7 +413,7 @@ class PlaybackService : MediaSessionService() {
     private fun save() {
         val n = player.mediaItemCount
         val out = JSONObject().put("index", player.currentMediaItemIndex).put("position", player.currentPosition)
-            .put("shuffle", player.shuffleModeEnabled).put("repeat", player.repeatMode).put("level", level)
+            .put("shuffle", player.shuffleModeEnabled).put("repeat", player.repeatMode).put("level", level).put("radio", radio)
             .put("order", JSONArray(shuffled().toList()))
         val list = ArrayList<JSONObject>(n)
         for (i in 0 until n) (player.getMediaItemAt(i).localConfiguration?.tag as? JSONObject)?.let { list.add(it) }
@@ -333,6 +435,8 @@ class PlaybackService : MediaSessionService() {
             if (!state.exists()) return
             val o = JSONObject(state.readText())
             level = o.optString("level", level)
+            // Before the songs: each change to the player from here on is saved.
+            radio = o.optBoolean("radio")
             val tracks = o.getJSONArray("tracks")
             // A song that cannot be read is left out, and the rest come back.
             val good = (0 until tracks.length()).mapNotNull { i -> runCatching { i to item(tracks.getJSONObject(i)) }.getOrNull() }
@@ -347,6 +451,7 @@ class PlaybackService : MediaSessionService() {
             player.repeatMode = o.optInt("repeat").coerceIn(0, 2)
         } catch (e: Exception) {
             Log.w("MyGo", "queue not restored: $e")
+            radio = false
             player.clearMediaItems()
         }
     }
@@ -364,6 +469,7 @@ class PlaybackService : MediaSessionService() {
             Thread {
                 try {
                     val f = Commands.find(if (words.isBlank()) emptyMap() else mapOf("q" to words))
+                    main.post { radio = false }
                     // A session queues from the first song given.
                     out.set((f.tracks.drop(f.index) + f.tracks.take(f.index)).map(::item))
                 } catch (e: Exception) {

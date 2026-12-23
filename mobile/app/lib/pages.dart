@@ -5,7 +5,10 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 
 import 'api.dart';
 import 'cover.dart';
+import 'library.dart';
 import 'motion.dart';
+import 'settings_page.dart';
+import 'sheet.dart';
 
 /// Room the bars over the page's bottom take.
 class BarRoom extends InheritedWidget {
@@ -57,6 +60,15 @@ class Loader<T> extends ChangeNotifier {
   String? error;
   int _run = 0;
 
+  /// Forgets what it had, and what is on its way.
+  void clear() {
+    _run++;
+    data = null;
+    error = null;
+  }
+
+  void changed() => notifyListeners();
+
   Future<void> load() async {
     final run = ++_run;
     error = null;
@@ -98,48 +110,17 @@ class Message extends StatelessWidget {
   }
 }
 
-class PillButton extends StatelessWidget {
-  const PillButton(this.text, {super.key, required this.onTap, this.icon, this.quiet = false});
-  final String text;
-  final IconData? icon;
-  final VoidCallback? onTap;
-  final bool quiet;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final ink = quiet ? look.accent : const Color(0xFFFFFFFF);
-    return Pressable(
-      label: text,
-      onTap: onTap,
-      haptic: true,
-      child: Container(
-        height: 46,
-        padding: const EdgeInsets.symmetric(horizontal: 22),
-        decoration: ShapeDecoration(color: quiet ? look.press : look.accent, shape: corners(14)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[Icon(icon, size: 18, color: ink), const SizedBox(width: 8)],
-            Text(
-              text,
-              style: TextStyle(color: ink, fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 Widget loading() => const SliverToBoxAdapter(
   child: Padding(padding: EdgeInsets.all(48), child: CupertinoActivityIndicator()),
 );
 
 class TrackRow extends StatelessWidget {
-  const TrackRow(this.tracks, this.i, {super.key, this.numbered = false});
+  const TrackRow(this.tracks, this.i, {super.key, this.numbered = false, this.from, this.onRemoved});
   final List<Track> tracks;
+
+  /// The listener's playlist the songs are in, to take them out of.
+  final Playlist? from;
+  final void Function(Track)? onRemoved;
   final int i;
   final bool numbered;
 
@@ -150,7 +131,8 @@ class TrackRow extends StatelessWidget {
       listenable: player,
       builder: (_, _) {
         final on = player.track?.id == t.id;
-        return Pressable(
+        void more() => showSong(t, from: from, onRemoved: onRemoved);
+        final row = Pressable(
           label: '${t.name}，${t.artist}',
           selected: on,
           scale: 0.98,
@@ -161,7 +143,7 @@ class TrackRow extends StatelessWidget {
           child: Opacity(
             opacity: t.playable ? 1 : 0.42,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: const EdgeInsets.only(left: 20),
               child: Row(
                 children: [
                   if (numbered)
@@ -198,43 +180,80 @@ class TrackRow extends StatelessWidget {
             ),
           ),
         );
+        return GestureDetector(
+          excludeFromSemantics: true,
+          onLongPress: more,
+          child: Row(
+            children: [
+              Expanded(child: row),
+              IconTap(CupertinoIcons.ellipsis, label: '${t.name}的更多操作', size: 19, color: look.faint, onTap: more),
+              const SizedBox(width: 8),
+            ],
+          ),
+        );
       },
     );
   }
 }
 
-Widget trackList(List<Track> tracks, {bool numbered = false}) => SliverFixedExtentList.builder(
+Widget trackList(List<Track> tracks, {bool numbered = false, Playlist? from, void Function(Track)? onRemoved}) => SliverFixedExtentList.builder(
   itemExtent: 64,
   itemCount: tracks.length,
-  itemBuilder: (_, i) => TrackRow(tracks, i, numbered: numbered),
+  itemBuilder: (_, i) => TrackRow(tracks, i, numbered: numbered, from: from, onRemoved: onRemoved),
 );
 
-Widget playlistGrid(List<Playlist> lists) => SliverPadding(
+void open(BuildContext context, Widget page) => Navigator.push(context, CupertinoPageRoute(builder: (_) => page));
+
+/// A picture with its name, that opens a page.
+class Tile {
+  const Tile(this.cover, this.name, this.sub, this.page, {this.round = false});
+  final String cover, name, sub;
+  final Widget page;
+  final bool round;
+}
+
+List<Tile> playlistTiles(List<Playlist> lists) => [for (final p in lists) Tile(p.cover, p.name, '', PlaylistPage(p))];
+List<Tile> albumTiles(List<Album> albums, {bool dated = false}) => [for (final a in albums) Tile(a.cover, a.name, dated && a.at.year > 1970 ? '${a.at.year}' : a.artist, AlbumPage(a))];
+List<Tile> artistTiles(List<Artist> artists) => [for (final a in artists) Tile(a.cover, a.name, '', ArtistPage(a), round: true)];
+
+Widget grid(List<Tile> tiles) => SliverPadding(
   padding: const EdgeInsets.symmetric(horizontal: 20),
   sliver: SliverLayoutBuilder(
     builder: (context, box) {
       final n = math.max(2, (box.crossAxisExtent / 190).floor());
       final w = (box.crossAxisExtent - 16 * (n - 1)) / n;
-      final line = MediaQuery.textScalerOf(context).scale(14) * 1.3 * 2;
+      final subs = tiles.any((t) => t.sub.isNotEmpty);
+      final text = MediaQuery.textScalerOf(context);
+      final lines = subs ? text.scale(14) * 1.3 + text.scale(13) * 1.3 + 2 : text.scale(14) * 1.3 * 2;
       return SliverGrid.builder(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: n, mainAxisSpacing: 18, crossAxisSpacing: 16, mainAxisExtent: w + 10 + line),
-        itemCount: lists.length,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: n, mainAxisSpacing: 18, crossAxisSpacing: 16, mainAxisExtent: w + 10 + lines),
+        itemCount: tiles.length,
         itemBuilder: (context, i) {
-          final p = lists[i], look = Look.of(context);
+          final t = tiles[i], look = Look.of(context);
           return Pressable(
-            label: p.name,
-            onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => PlaylistPage(p))),
+            label: t.sub.isEmpty ? t.name : '${t.name}，${t.sub}',
+            onTap: () => open(context, t.page),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: t.round ? CrossAxisAlignment.center : CrossAxisAlignment.start,
               children: [
-                Cover(p.cover, size: w),
+                t.round ? ClipOval(child: Cover(t.cover, size: w, radius: 0)) : Cover(t.cover, size: w),
                 const SizedBox(height: 8),
                 Text(
-                  p.name,
-                  maxLines: 2,
+                  t.name,
+                  maxLines: subs ? 1 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: look.text, fontSize: 14, height: 1.3),
                 ),
+                if (t.sub.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      t.sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: look.faint, fontSize: 13, height: 1.3),
+                    ),
+                  ),
               ],
             ),
           );
@@ -244,15 +263,58 @@ Widget playlistGrid(List<Playlist> lists) => SliverPadding(
   ),
 );
 
-Widget heading(BuildContext context, String text) => SliverToBoxAdapter(
-  child: Padding(
-    padding: const EdgeInsets.fromLTRB(20, 28, 20, 14),
-    child: Text(
-      text,
-      style: TextStyle(color: Look.of(context).text, fontSize: 22, fontWeight: FontWeight.w700),
-    ),
-  ),
+Widget heading(BuildContext context, String text, {int? count, Widget? trailing}) => SliverToBoxAdapter(
+  child: Heading(text, count: count, trailing: trailing),
 );
+
+class Heading extends StatelessWidget {
+  const Heading(this.text, {super.key, this.count, this.trailing});
+  final String text;
+  final int? count;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 22, trailing == null ? 20 : 8, 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  text: text,
+                  children: [
+                    if (count != null)
+                      TextSpan(
+                        text: '  $count',
+                        style: TextStyle(color: look.faint, fontSize: 17, fontWeight: FontWeight.w500),
+                      ),
+                  ],
+                ),
+                style: TextStyle(color: look.text, fontSize: 22, fontWeight: FontWeight.w700),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a loader has, or how it stands.
+Widget loaded<T>(Loader<T> from, Widget Function(T) show) => from.data != null
+    ? show(from.data as T)
+    : from.error != null
+    ? SliverToBoxAdapter(
+        child: Message(from.error!, action: '再试一次', onTap: from.load),
+      )
+    : loading();
+
+Widget settingsButton(BuildContext context) => IconTap(CupertinoIcons.gear, label: '设置', color: Look.of(context).accent, onTap: () => open(context, const SettingsPage()));
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -261,15 +323,26 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final daily = Loader(() async => tracksOf(await kernel('daily', {'byDate': true, 'byAI': true})));
+  final daily = Loader(() async => tracksOf(await kernel('daily', {'byDate': settings.byDate, 'byAI': settings.byAI})));
   final lists = Loader(() async => playlistsOf(await kernel(session.uid == null ? 'featured' : 'recommend', {'limit': 12})));
   int? _uid = -1;
+  Object? _filters;
 
   @override
   void initState() {
     super.initState();
     session.addListener(_reload);
+    settings.addListener(_refilter);
+    _filters = (settings.byDate, settings.byAI);
     _reload();
+  }
+
+  void _refilter() {
+    final now = (settings.byDate, settings.byAI);
+    if (now == _filters) return;
+    _filters = now;
+    daily.data = null;
+    daily.load();
   }
 
   void _reload() {
@@ -285,6 +358,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     session.removeListener(_reload);
+    settings.removeListener(_refilter);
     super.dispose();
   }
 
@@ -293,21 +367,90 @@ class _HomePageState extends State<HomePage> {
     listenable: Listenable.merge([daily, lists, session]),
     builder: (context, _) => Page(
       title: '为你推荐',
+      trailing: settingsButton(context),
       onRefresh: _load,
       slivers: [
         SliverToBoxAdapter(child: DailyCard(daily)),
+        if (session.uid != null) const SliverToBoxAdapter(child: RadioCard()),
         heading(context, '推荐歌单'),
-        if (lists.data != null)
-          playlistGrid(lists.data!)
-        else if (lists.error != null)
-          SliverToBoxAdapter(
-            child: Message(lists.error!, action: '再试一次', onTap: lists.load),
-          )
-        else
-          loading(),
+        loaded(lists, (l) => grid(playlistTiles(l))),
       ],
     ),
   );
+}
+
+/// The personal radio, which goes on by itself.
+class RadioCard extends StatefulWidget {
+  const RadioCard({super.key});
+  @override
+  State<RadioCard> createState() => _RadioCardState();
+}
+
+class _RadioCardState extends State<RadioCard> {
+  bool _wait = false;
+
+  Future<void> _tap() async {
+    if (player.radio && player.track != null) return player.toggle();
+    if (_wait) return;
+    setState(() => _wait = true);
+    try {
+      final songs = tracksOf(await kernel('fm', {'byDate': settings.byDate, 'byAI': settings.byAI}));
+      player.play(songs, 0, radio: true);
+    } on KernelError catch (e) {
+      say(e.message);
+    }
+    if (mounted) setState(() => _wait = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return ListenableBuilder(
+      listenable: player,
+      builder: (_, _) {
+        final on = player.radio && player.track != null;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: Pressable(
+            label: on && player.playing ? '暂停私人 FM' : '播放私人 FM',
+            scale: 0.98,
+            haptic: true,
+            onTap: _tap,
+            child: Container(
+              height: 72,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: ShapeDecoration(color: look.panel, shape: corners(radiusCard)),
+              child: Row(
+                children: [
+                  Icon(CupertinoIcons.dot_radiowaves_left_right, size: 26, color: look.accent),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '私人 FM',
+                          style: TextStyle(color: look.text, fontSize: 17, fontWeight: FontWeight.w600),
+                        ),
+                        Text(
+                          on ? '${player.track!.name} · ${player.track!.artist}' : '按你的口味一直放下去',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: look.faint, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _wait ? const CupertinoActivityIndicator() : Icon(on && player.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, size: 22, color: look.accent),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// The day's songs: a record half out of its sleeve, in its cover's color.
@@ -371,7 +514,7 @@ class DailyCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            daily.error ?? (daily.data == null ? '正在为你挑歌…' : '${songs.length} 首 · 无 AI 歌曲'),
+                            daily.error ?? (daily.data == null ? '正在为你挑歌…' : '${songs.length} 首${settings.byAI ? ' · 无 AI 歌曲' : ''}'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: soft, fontSize: 13),
@@ -488,52 +631,6 @@ class DailyPage extends StatelessWidget {
   Widget build(BuildContext context) => Page(title: '每日推荐', slivers: [playButtons(songs), trackList(songs, numbered: true)]);
 }
 
-class PlaylistPage extends StatefulWidget {
-  const PlaylistPage(this.playlist, {super.key});
-  final Playlist playlist;
-  @override
-  State<PlaylistPage> createState() => _PlaylistPageState();
-}
-
-class _PlaylistPageState extends State<PlaylistPage> {
-  late final songs = Loader(() async => tracksOf((await kernel('playlist', {'id': widget.playlist.id}))['tracks']))..load();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.playlist, look = Look.of(context);
-    final side = math.min(220.0, MediaQuery.sizeOf(context).width * 0.5);
-    return ListenableBuilder(
-      listenable: songs,
-      builder: (context, _) => Page(
-        title: p.name,
-        slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Column(
-                children: [
-                  Cover(p.cover, size: side, radius: radiusCard),
-                  const SizedBox(height: 12),
-                  Text([if (p.creator.isNotEmpty) p.creator, '${p.count} 首'].join(' · '), style: TextStyle(color: look.faint, fontSize: 14)),
-                ],
-              ),
-            ),
-          ),
-          if (songs.data != null) ...[
-            playButtons(songs.data!),
-            trackList(songs.data!, numbered: true),
-          ] else if (songs.error != null)
-            SliverToBoxAdapter(
-              child: Message(songs.error!, action: '再试一次', onTap: songs.load),
-            )
-          else
-            loading(),
-        ],
-      ),
-    );
-  }
-}
-
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
   @override
@@ -542,17 +639,38 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   Timer? _wait;
-  Loader<List<Track>>? _found;
-  String _query = '';
+  Loader<Object>? _found;
+  String _query = '', _kind = 'song';
+
+  static const _kinds = {'song': '歌曲', 'playlist': '歌单', 'album': '专辑', 'artist': '歌手'};
+
+  /// Songs as they are, and all else as tiles.
+  Future<Object> _ask(String q, String kind) async {
+    if (kind == 'song') return tracksOf(await kernel('search', {'query': q}));
+    final got = await kernel('look', {'query': q, 'kind': kind});
+    return switch (kind) {
+      'playlist' => playlistTiles(playlistsOf(got)),
+      'album' => albumTiles(albumsOf(got)),
+      _ => artistTiles(artistsOf(got)),
+    };
+  }
+
+  void _show() {
+    final q = _query, kind = _kind;
+    setState(() => _found = q.isEmpty ? null : (Loader(() => _ask(q, kind))..load()));
+  }
 
   void _search(String q, {bool now = false}) {
     q = q.trim();
     _wait?.cancel();
     if (q == _query && !now) return;
-    if (q.isEmpty) return setState(() => _found = null);
+    if (q.isEmpty) {
+      _query = '';
+      return _show();
+    }
     _wait = Timer(Duration(milliseconds: now ? 0 : 450), () {
       _query = q;
-      setState(() => _found = Loader(() async => tracksOf(await kernel('search', {'query': q})))..load());
+      if (mounted) _show();
     });
   }
 
@@ -574,23 +692,32 @@ class _SearchPageState extends State<SearchPage> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: CupertinoSearchTextField(
-                placeholder: '歌曲、歌手、专辑',
+                placeholder: '歌曲、歌单、专辑、歌手',
                 style: TextStyle(color: look.text, fontSize: 17),
                 onChanged: _search,
                 onSubmitted: (q) => _search(q, now: true),
               ),
             ),
           ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Segments(_kinds, _kind, (k) {
+                  _kind = k;
+                  _show();
+                }),
+              ),
+            ),
+          ),
           if (f == null)
             const SliverToBoxAdapter(child: Message('想听什么，搜搜看'))
-          else if (f.data != null)
-            f.data!.isEmpty ? const SliverToBoxAdapter(child: Message('没有找到相关的歌')) : trackList(f.data!)
-          else if (f.error != null)
-            SliverToBoxAdapter(
-              child: Message(f.error!, action: '再试一次', onTap: f.load),
-            )
           else
-            loading(),
+            loaded(f, (d) {
+              if ((d as List).isEmpty) return const SliverToBoxAdapter(child: Message('什么也没有找到，换个词试试'));
+              return d is List<Tile> ? grid(d) : trackList(d as List<Track>);
+            }),
         ],
       ),
     );
@@ -604,75 +731,175 @@ class MinePage extends StatefulWidget {
 }
 
 class _MinePageState extends State<MinePage> {
-  final lists = Loader(() async => playlistsOf(await kernel('mine', {'id': session.uid})));
-  int? _uid;
-
-  @override
-  void initState() {
-    super.initState();
-    session.addListener(_reload);
-    _reload();
-  }
-
-  void _reload() {
-    if (_uid == session.uid) return;
-    _uid = session.uid;
-    lists.data = null;
-    if (_uid != null) lists.load();
-  }
-
-  @override
-  void dispose() {
-    session.removeListener(_reload);
-    super.dispose();
-  }
+  bool _saved = false;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([session, lists]),
     builder: (context, _) => Page(
-      title: '我的歌单',
-      trailing: session.uid == null ? null : IconTap(CupertinoIcons.person_crop_circle, label: '账号', onTap: () => _account(context), color: Look.of(context).accent),
+      title: '我的',
+      trailing: settingsButton(context),
       onRefresh: session.uid == null ? null : lists.load,
       slivers: [
         if (session.uid == null)
-          SliverToBoxAdapter(
-            child: Message('登录后，你的歌单和喜欢的歌都会在这里', action: '扫码登录', onTap: () => showLogin(context)),
+          const SliverToBoxAdapter(
+            child: Message('登录后，你的歌单和喜欢的歌都会在这里', action: '扫码登录', onTap: showLogin),
           )
-        else if (lists.data != null)
-          playlistGrid(lists.data!)
-        else if (lists.error != null)
-          SliverToBoxAdapter(
-            child: Message(lists.error!, action: '再试一次', onTap: lists.load),
-          )
-        else
-          loading(),
+        else ...[
+          SliverToBoxAdapter(child: _Shelf(lists.data?.where((p) => p.liked).firstOrNull)),
+          loaded(lists, _playlists),
+        ],
       ],
     ),
   );
 
-  void _account(BuildContext context) => showCupertinoModalPopup<void>(
-    context: context,
-    builder: (context) => sheetWidth(
-      CupertinoActionSheet(
-        title: Text(session.nickname),
-        actions: [
-          CupertinoActionSheetAction(
-            isDestructiveAction: true,
-            onPressed: () {
-              Navigator.pop(context);
-              session.logout().catchError((_) {});
-            },
-            child: const Text('退出登录'),
-          ),
+  /// The listener's own playlists or those they saved, never both at once,
+  /// under a switch that stays while they pass.
+  Widget _playlists(List<Playlist> all) {
+    final look = Look.of(context);
+    final made = [
+          for (final p in all)
+            if (!p.saved && !p.liked) p,
         ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-      ),
+        saved = [
+          for (final p in all)
+            if (p.saved) p,
+        ];
+    final shown = _saved ? saved : made;
+    return SliverMainAxisGroup(
+      slivers: [
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: look.bg,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
+              child: Row(
+                children: [
+                  Flexible(child: Segments({false: '我创建的 ${made.length}', true: '我收藏的 ${saved.length}'}, _saved, (v) => setState(() => _saved = v))),
+                  const SizedBox(width: 8),
+                  IconTap(CupertinoIcons.plus, label: '新建歌单', size: 22, color: look.accent, onTap: newPlaylist),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (shown.isEmpty) const SliverToBoxAdapter(child: Message('这里还没有歌单')) else grid([for (final p in shown) Tile(p.cover, p.name, _saved ? p.creator : '${p.count} 首', PlaylistPage(p))]),
+      ],
+    );
+  }
+}
+
+/// One of a few ways to look at a page.
+class Segments<T extends Object> extends StatelessWidget {
+  const Segments(this.names, this.now, this.onChanged, {super.key});
+  final Map<T, String> names;
+  final T now;
+  final void Function(T) onChanged;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 480),
+    child: CupertinoSlidingSegmentedControl<T>(
+      groupValue: now,
+      children: {
+        for (final n in names.entries)
+          n.key: Container(
+            width: double.infinity,
+            alignment: Alignment.center,
+            constraints: const BoxConstraints(minHeight: 34),
+            child: Text(
+              n.value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: Look.of(context).text, fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+          ),
+      },
+      onValueChanged: (v) => onChanged(v!),
     ),
   );
 }
 
-void showLogin(BuildContext context) => showCupertinoModalPopup<void>(context: context, builder: (_) => const LoginSheet());
+/// The liked songs, and what else is kept.
+class _Shelf extends StatelessWidget {
+  const _Shelf(this.liked);
+  final Playlist? liked;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), p = liked;
+    Widget box(IconData icon, String name, Widget page) => Expanded(
+      child: Pressable(
+        label: name,
+        onTap: () => open(context, page),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+          decoration: ShapeDecoration(color: look.panel, shape: corners(radiusCover)),
+          child: Column(
+            children: [
+              Icon(icon, size: 22, color: look.accent),
+              const SizedBox(height: 7),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(name, style: TextStyle(color: look.text, fontSize: 14)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+      child: Column(
+        children: [
+          if (p != null)
+            Pressable(
+              label: '我喜欢的音乐，${p.count} 首',
+              scale: 0.98,
+              onTap: () => open(context, PlaylistPage(p)),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: ShapeDecoration(color: look.panel, shape: corners(radiusCard)),
+                child: Row(
+                  children: [
+                    Cover(p.cover, size: 64),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '我喜欢的音乐',
+                            style: TextStyle(color: look.text, fontSize: 18, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 3),
+                          Text('${p.count} 首', style: TextStyle(color: look.faint, fontSize: 14)),
+                        ],
+                      ),
+                    ),
+                    Icon(CupertinoIcons.heart_fill, size: 24, color: look.accent),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              box(CupertinoIcons.clock_fill, '最近播放', const RecentPage()),
+              const SizedBox(width: 12),
+              box(CupertinoIcons.music_albums_fill, '收藏的专辑', ShelfPage('收藏的专辑', albums, albumTiles)),
+              const SizedBox(width: 12),
+              box(CupertinoIcons.person_2_fill, '关注的歌手', ShelfPage('关注的歌手', artists, artistTiles)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+void showLogin() => showSheet<void>(root.currentContext!, (_) => const LoginSheet(), width: 460);
 
 class LoginSheet extends StatefulWidget {
   const LoginSheet({super.key});
@@ -756,29 +983,13 @@ class _LoginSheetState extends State<LoginSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), size = MediaQuery.sizeOf(context);
-    final side = math.min(260.0, size.shortestSide * 0.62);
-    return Container(
-      width: math.min(size.width, 460),
-      decoration: ShapeDecoration(
-        color: look.panel,
-        shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(radiusPanel))),
-      ),
-      padding: EdgeInsets.fromLTRB(24, 16, 24, 28 + MediaQuery.paddingOf(context).bottom),
+    final look = Look.of(context), side = math.min(260.0, MediaQuery.sizeOf(context).shortestSide * 0.62);
+    return SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: 28 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '扫码登录',
-                  style: TextStyle(color: look.text, fontSize: 20, fontWeight: FontWeight.w700),
-                ),
-              ),
-              IconTap(CupertinoIcons.xmark, label: '关闭', size: 18, color: look.muted, onTap: () => Navigator.pop(context)),
-            ],
-          ),
+          const SheetTitle('扫码登录'),
           const SizedBox(height: 12),
           Container(
             width: side,

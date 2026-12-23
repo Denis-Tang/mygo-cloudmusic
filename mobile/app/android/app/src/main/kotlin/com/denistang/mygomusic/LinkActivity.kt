@@ -29,6 +29,7 @@ class LinkActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        Settings.open(this)
         // Touches go to what is below: the listener stays in the app they were in.
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         if (Build.VERSION.SDK_INT >= 27) setShowWhenLocked(true)
@@ -68,6 +69,7 @@ class LinkActivity : Activity() {
 
     private fun read(i: Intent): Pair<String, Map<String, String>> {
         if (i.action == MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            Commands.allowed()
             val args = HashMap<String, String>()
             for ((extra, key) in mapOf(MediaStore.EXTRA_MEDIA_TITLE to "title", MediaStore.EXTRA_MEDIA_ARTIST to "artist", "android.intent.extra.playlist" to "playlist"))
                 i.getStringExtra(extra)?.takeIf { it.isNotBlank() }?.let { args[key] = it }

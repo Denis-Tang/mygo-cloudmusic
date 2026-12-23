@@ -133,31 +133,8 @@ class Look {
   final bool dark;
   final Color bg, panel, text, muted, faint, hairline, press, accent;
 
-  static const light = Look._(
-    false,
-    Color(0xFFFFFFFF),
-    Color(0xFFF4F4F6),
-    Color(0xFF283248),
-    Color(0xFF515769),
-    Color(0xFF7B808E),
-    Color(0x12000000),
-    Color(0x14000000),
-    Color(0xFFDC2F3C),
-  );
-  static const night = Look._(
-    true,
-    Color(0xFF141416),
-    Color(0xFF1C1C1F),
-    Color(0xFFFFFFFF),
-    Color(0xFFD1D1D3),
-    Color(0xFFA3A3A3),
-    Color(0x12FFFFFF),
-    Color(0x1AFFFFFF),
-    Color(0xFFF0525B),
-  );
+  static const light = Look._(false, Color(0xFFFFFFFF), Color(0xFFF4F4F6), Color(0xFF283248), Color(0xFF515769), Color(0xFF7B808E), Color(0x12000000), Color(0x14000000), Color(0xFFDC2F3C));
+  static const night = Look._(true, Color(0xFF141416), Color(0xFF1C1C1F), Color(0xFFFFFFFF), Color(0xFFD1D1D3), Color(0xFFA3A3A3), Color(0x12FFFFFF), Color(0x1AFFFFFF), Color(0xFFF0525B));
 
   static Look of(BuildContext context) => MediaQuery.platformBrightnessOf(context) == Brightness.dark ? night : light;
 }
-
-/// A sheet of choices as wide as a phone's, on a tablet too.
-Widget sheetWidth(Widget sheet) => ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: sheet);

@@ -31,8 +31,14 @@ object Commands {
         "repeat" to setOf("mode"), "quality" to setOf("level"), "sleep" to setOf("min"),
     )
 
+    /** Whether other apps may ask at all is the listener's choice. */
+    fun allowed() {
+        if (!Settings.on("agents")) throw CommandException("没有允许其他应用点歌，可以在云音乐的设置里打开")
+    }
+
     /** Reads `mygomusic://name?key=value`. What is not understood is refused, not guessed at. */
     fun read(u: Uri?): Pair<String, Map<String, String>> {
+        allowed()
         if (u == null || !u.isHierarchical || u.scheme != "mygomusic") throw CommandException("链接不完整，应该像 mygomusic://play?title=…")
         val name = u.host.orEmpty()
         val args = u.queryParameterNames.associateWith { key ->
@@ -101,14 +107,7 @@ object Commands {
                 }
                 "sleep" -> {
                     val min = a["min"]?.toDoubleOrNull()?.takeIf { it >= 0 && it <= 24 * 60 } ?: throw CommandException("min 要是 0 到 1440 的分钟数，0 是取消")
-                    sleeping?.let(main::removeCallbacks)
-                    sleeping = if (min == 0.0) null else run {
-                        val end = at + (min * 60_000).toLong()
-                        Runnable {
-                            // Of a player since closed, or a time long gone by in a sleeping device, nothing is left to do.
-                            if (PlaybackService.instance === s && SystemClock.elapsedRealtime() < end + 60_000) s.player.pause()
-                        }.also { main.postDelayed(it, end - at) }
-                    }
+                    sleep(s, min)
                     answer(now(s))
                 }
                 else -> throw CommandException("没有「$name」这个指令")
@@ -116,6 +115,36 @@ object Commands {
         } catch (e: CommandException) {
             answer(JSONObject().put("error", e.message))
         }
+    }
+
+    /** When the music pauses by itself, by [SystemClock.elapsedRealtime], or 0. */
+    var sleepsAt = 0L
+        private set
+
+    fun sleep(s: PlaybackService, min: Double) {
+        sleeping?.let(main::removeCallbacks)
+        sleeping = null
+        sleepsAt = 0
+        if (min == 0.0) return
+        val left = (min * 60_000).toLong()
+        val end = SystemClock.elapsedRealtime() + left
+        sleepsAt = end
+        sleeping = Runnable {
+            sleepsAt = 0
+            // Of a player since closed, or a time long gone by in a sleeping device, nothing is left to do.
+            if (PlaybackService.instance === s && SystemClock.elapsedRealtime() < end + 60_000) s.player.pause()
+        }.also { main.postDelayed(it, left) }
+    }
+
+    private fun JSONObject.filtered() = put("byDate", Settings.on("byDate")).put("byAI", Settings.on("byAI"))
+
+    private fun songs(list: org.json.JSONArray) = (0 until list.length()).map(list::getJSONObject)
+
+    /** The personal radio's next songs. Blocks on the network. */
+    fun radio(): List<JSONObject> {
+        val r = JSONObject(Kernel.call("fm", JSONObject().filtered().toString()))
+        r.optString("error").takeIf { it.isNotEmpty() }?.let { throw CommandException(it) }
+        return songs(r.getJSONArray("ok"))
     }
 
     /** Queues more by the artist of [first], which plays alone meanwhile. */
@@ -156,13 +185,13 @@ object Commands {
             a[k]?.trim()?.takeIf { it.isNotEmpty() }?.let { o.put(v, it.take(200)) }
         limit()
         if (o.length() == 0) o.put("source", "daily")
-        val r = JSONObject(Kernel.call("find", o.toString()))
+        val r = JSONObject(Kernel.call("find", o.filtered().toString()))
         r.optString("error").takeIf { it.isNotEmpty() }?.let { e ->
             throw CommandException(if (Regex("dial tcp|no such host|imeout|connection|EOF|unreachable").containsMatchIn(e)) "网络不太顺畅，请稍后再试" else e)
         }
         val ok = r.getJSONObject("ok")
         val list = ok.getJSONArray("tracks")
-        return Found((0 until list.length()).map(list::getJSONObject), ok.getInt("index"), ok.optString("from"))
+        return Found(songs(list), ok.getInt("index"), ok.optString("from"))
     }
 
     /** An agent gone wrong must not search NetEase without end in the listener's name. */

@@ -45,6 +45,30 @@ class Track {
   String get cover => json['cover'] ?? '';
   Duration get duration => Duration(milliseconds: json['duration'] ?? 0);
   bool get playable => json['playable'] ?? true;
+  int get albumId => json['albumId'] ?? 0;
+
+  /// None for songs queued before these were kept.
+  List<Artist> get artists => [for (final a in json['artists'] ?? const []) Artist(a)];
+}
+
+class Artist {
+  Artist(Map<String, dynamic> j) : id = j['id'] ?? 0, name = j['name'] ?? '', cover = j['cover'] ?? '';
+  final int id;
+  final String name, cover;
+}
+
+class Album {
+  Album(Map<String, dynamic> j)
+    : id = j['id'],
+      name = j['name'] ?? '',
+      artist = j['artist'] ?? '',
+      cover = j['cover'] ?? '',
+      size = j['size'] ?? 0,
+      at = DateTime.fromMillisecondsSinceEpoch(j['at'] ?? 0);
+  Album.named(this.id, this.name, this.artist, this.cover) : size = 0, at = DateTime(1970);
+  final int id, size;
+  final String name, artist, cover;
+  final DateTime at;
 }
 
 class Playlist {
@@ -54,11 +78,15 @@ class Playlist {
       cover = j['cover'] ?? '',
       count = j['trackCount'] ?? 0,
       liked = j['liked'] ?? false,
-      creator = j['creator'] ?? '';
+      saved = j['saved'] ?? false,
+      creator = j['creator'] ?? '',
+      creatorId = j['creatorId'] ?? 0;
   final int id;
   final String name, cover, creator;
-  final int count;
-  final bool liked;
+  final int count, creatorId;
+  final bool liked, saved;
+
+  bool get mine => creatorId != 0 && creatorId == session.uid;
 }
 
 class Word {
@@ -81,6 +109,8 @@ class LyricLine {
 }
 
 List<Track> tracksOf(dynamic list) => [for (final t in list ?? const []) Track(t)];
+List<Album> albumsOf(dynamic list) => [for (final a in list ?? const []) Album(a)];
+List<Artist> artistsOf(dynamic list) => [for (final a in list ?? const []) Artist(a)];
 List<Playlist> playlistsOf(dynamic list) => [for (final p in list ?? const []) Playlist(p)];
 
 /// The line being sung at [ms], or -1 before the first.
@@ -154,6 +184,12 @@ class PlayerState extends ChangeNotifier {
   List<Track> queue = [];
   int index = -1;
   bool playing = false, sounding = false, shuffle = false;
+
+  /// Whether the queue is the personal radio.
+  bool radio = false;
+
+  /// When the music pauses by itself.
+  DateTime? sleepsAt;
   int repeat = 0;
   String level = 'exhigh', error = '';
   Duration duration = Duration.zero;
@@ -180,6 +216,9 @@ class PlayerState extends ChangeNotifier {
     shuffle = s['shuffle'];
     repeat = s['repeat'];
     level = s['level'];
+    radio = s['radio'] ?? false;
+    final sleep = s['sleep'] ?? 0;
+    sleepsAt = sleep > 0 ? DateTime.now().add(Duration(milliseconds: sleep)) : null;
     error = friendly(s['error']);
     _position = s['position'];
     _since.reset();
@@ -220,8 +259,9 @@ class PlayerState extends ChangeNotifier {
 
   /// Plays [tracks] from [at]. The interface shows the song at once, and the
   /// player's own word follows.
-  void play(List<Track> tracks, int at, {bool shuffled = false}) {
+  void play(List<Track> tracks, int at, {bool shuffled = false, bool radio = false}) {
     queue = tracks;
+    this.radio = radio;
     index = at;
     playing = true;
     sounding = false;
@@ -236,6 +276,7 @@ class PlayerState extends ChangeNotifier {
         'tracks': [for (final t in tracks) t.json],
         'index': at,
         'shuffle': shuffled,
+        'radio': radio,
       }),
     );
   }
@@ -252,6 +293,23 @@ class PlayerState extends ChangeNotifier {
   void next() => _do('next');
   void previous() => _do('previous');
   void jump(int i) => _do('jump', i);
+  void remove(int i) => _do('remove', i);
+
+  /// Pauses the music in [minutes], or no more with 0.
+  void sleep(int minutes) => _do('sleep', minutes);
+
+  /// Queues [tracks] after the song that plays, or last.
+  void add(List<Track> tracks, {required bool next}) {
+    if (queue.isEmpty) return play(tracks, 0);
+    _do(
+      'add',
+      jsonEncode({
+        'tracks': [for (final t in tracks) t.json],
+        'next': next,
+      }),
+    );
+  }
+
   void setShuffle(bool on) => _do('shuffle', on);
   void setLevel(String l) => _do('level', l);
   void cycleRepeat() => _do('repeat', const [2, 0, 1][repeat]);
@@ -267,5 +325,39 @@ class PlayerState extends ChangeNotifier {
 /// The qualities songs stream at, from the lowest, named as on the desktop.
 const levels = {'standard': '标准', 'higher': '较高', 'exhigh': '极高', 'lossless': '无损', 'hires': 'Hi-Res', 'jymaster': '超清母带'};
 
+/// What the listener chose in the settings, kept by the app around this.
+class Settings extends ChangeNotifier {
+  static const _channel = MethodChannel('mygo/settings');
+  Map<String, dynamic> _all = {};
+
+  /// system, light or dark.
+  String get theme => _all['theme'] ?? 'system';
+  bool get translation => _all['translation'] ?? true;
+  bool get byDate => _all['byDate'] ?? true;
+  bool get byAI => _all['byAI'] ?? true;
+  bool get agents => _all['agents'] ?? true;
+  int get cacheMB => _all['cacheMB'] ?? 1024;
+
+  Future<void> load() async {
+    try {
+      _all = jsonDecode((await _channel.invokeMethod<String>('all'))!);
+      notifyListeners();
+    } on Exception {
+      // The defaults stand.
+    }
+  }
+
+  void set(String name, Object value) {
+    _all[name] = value;
+    notifyListeners();
+    _channel.invokeMethod('set', [name, value]).ignore();
+  }
+
+  Future<int> songsKept() async => await _channel.invokeMethod<int>('kept') ?? 0;
+  Future<void> forgetSongs() => _channel.invokeMethod('forget');
+  Future<String> version() async => await _channel.invokeMethod<String>('version') ?? '';
+}
+
+final settings = Settings();
 final session = Session();
 final player = PlayerState();

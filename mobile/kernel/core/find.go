@@ -23,7 +23,7 @@ type found struct {
 func find(a request) (any, error) {
 	switch {
 	case a.Source == "daily":
-		v, err := daily(request{ByDate: true, ByAI: true})
+		v, err := daily(a)
 		if err != nil {
 			return nil, err
 		}

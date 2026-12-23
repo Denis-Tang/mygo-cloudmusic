@@ -17,6 +17,7 @@ class CommandReceiver : BroadcastReceiver() {
             if (asks) pending.setResult(if (o.has("error")) 0 else -1, o.toString(), null)
             pending.finish()
         }
+        Settings.open(context)
         try {
             val (name, args) = Commands.read(intent.data)
             val s = PlaybackService.instance ?: throw CommandException("云音乐没有在运行，要先用链接打开它")
