@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo/plugins/updater/cloudmusic"
 	"github.com/egoist/mygo/ui"
+
+	"netease-music-mygo/internal/announcement"
 )
 
 type updatePreview struct {
@@ -41,6 +43,19 @@ func releasePreview(notes string) *updatePreview {
 			{Action: "install", Label: updateCopy.Install, Default: true},
 		},
 	}}
+}
+
+// Old feeds keep their first change, while a release greeting moves into the header only once.
+func TestUpdateGreeting(t *testing.T) {
+	for _, prefix := range []string{"", announcement.DefaultOpening + "\n\n"} {
+		greeting, notes := updateGreeting(updatefront.Parse(prefix + "- 保留原有图标"))
+		if !announcement.IsOpening(greeting) || len(notes) != 1 || notes[0].Kind != updatefront.List {
+			t.Fatalf("opening or first change lost: %q, %+v", greeting, notes)
+		}
+	}
+	if greeting, notes := updateGreeting(nil); !announcement.IsOpening(greeting) || len(notes) != 0 {
+		t.Fatal("empty feed didn't get a local greeting")
+	}
 }
 
 // Each update prompt sends its checkbox and action once, even during a download transition.
