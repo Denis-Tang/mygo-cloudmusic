@@ -15,7 +15,7 @@ import (
 // directory: on quitting, and every little while as it plays, in case the
 // app does not get to quit.
 
-func sessionPath() (string, error) {
+var sessionPath = func() (string, error) {
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
 		return "", err
@@ -71,12 +71,15 @@ var sessionAfter = func(d time.Duration, fn func()) {
 // restoreSession picks up playback where it was left, paused, once the
 // listener's session is back: the songs they may play depend on it.
 func (a *app) restoreSession() {
-	if a.restored || !a.libReady {
-		// The tracks on this machine are only found once their folders
-		// are read; loadLibrary asks again then.
+	// The account and local library load concurrently. The second callback
+	// may restore, but must not replace a song selected during startup.
+	if a.restored || !a.libReady || !a.accountReady {
 		return
 	}
 	a.restored = true
+	if a.pl.Current() != nil {
+		return
+	}
 	path, err := sessionPath()
 	if err != nil {
 		return

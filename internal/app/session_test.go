@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -8,6 +10,40 @@ import (
 
 	"netease-music-mygo/internal/netease"
 )
+
+// A fast library scan used to restore before the account was ready, and a late restore could replace a new selection.
+func TestRestoreWaitsForStartup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "session.json")
+	if err := os.WriteFile(path, []byte(`{"queue":[{"id":7}],"order":[0],"at":0}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := sessionPath
+	defer func() { sessionPath = old }()
+	sessionPath = func() (string, error) { return path, nil }
+	for _, first := range []string{"library", "account", "selection"} {
+		a := newTestApp()
+		loads := 0
+		a.pl.Blocked = func(netease.Track) bool { loads++; return true } // Stop before network I/O.
+		a.libReady, a.accountReady = first != "account", first == "account"
+		a.restoreSession()
+		if a.pl.Current() != nil || loads != 0 {
+			t.Fatalf("%s first: restored too soon", first)
+		}
+		if first == "selection" {
+			a.pl.Cue([]netease.Track{{ID: 9}})
+		}
+		a.libReady, a.accountReady = true, true
+		a.restoreSession()
+		a.restoreSession()
+		want, count := int64(7), 1
+		if first == "selection" {
+			want, count = 9, 0
+		}
+		if tr := a.pl.Current(); tr == nil || tr.ID != want || loads != count {
+			t.Fatalf("%s first: track=%v, loads=%d", first, tr, loads)
+		}
+	}
+}
 
 // The session is kept a while after playback changes and every while as
 // it plays, and paused nothing more is due. It was kept by a ticker that

@@ -297,6 +297,7 @@ type app struct {
 	post func(func())
 
 	restoringRadio string
+	accountReady   bool   // account lookup finished, including signed-out startup
 	restored       bool   // playback picked up where it was left
 	savedSession   string // the session as last kept
 	sessionDue     bool   // a save of the session is due
