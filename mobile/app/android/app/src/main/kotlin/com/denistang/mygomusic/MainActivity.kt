@@ -96,15 +96,7 @@ class MainActivity : FlutterActivity() {
             "play" -> {
                 val a = JSONObject(call.arguments as String)
                 val tracks = a.getJSONArray("tracks")
-                s.asked(true)
-                p.setMediaItems((0 until tracks.length()).map { PlaybackService.item(tracks.getJSONObject(it)) }, a.getInt("index"), C.TIME_UNSET)
-                s.shuffleFrom(a.getInt("index"))
-                if (a.optBoolean("shuffle")) {
-                    p.shuffleModeEnabled = true
-                    if (p.repeatMode == Player.REPEAT_MODE_ONE) p.repeatMode = Player.REPEAT_MODE_OFF
-                }
-                p.prepare()
-                p.play()
+                s.start((0 until tracks.length()).map(tracks::getJSONObject), a.getInt("index"), a.optBoolean("shuffle"))
             }
             "toggle" -> if (p.isPlaying || p.playWhenReady && p.playbackState == Player.STATE_BUFFERING) p.pause() else {
                 s.asked(true)
@@ -116,10 +108,7 @@ class MainActivity : FlutterActivity() {
             "previous" -> { s.asked(false); p.seekToPrevious(); p.prepare(); p.play() }
             "jump" -> { s.asked(true); p.seekToDefaultPosition(call.arguments as Int); p.prepare(); p.play() }
             "seek" -> p.seekTo((call.arguments as Number).toLong())
-            "shuffle" -> {
-                s.shuffleFrom(p.currentMediaItemIndex)
-                p.shuffleModeEnabled = call.arguments as Boolean
-            }
+            "shuffle" -> s.shuffle(call.arguments as Boolean)
             "repeat" -> p.repeatMode = call.arguments as Int
             "level" -> { s.use(call.arguments as String); send(s, false) }
             else -> throw IllegalArgumentException(call.method)

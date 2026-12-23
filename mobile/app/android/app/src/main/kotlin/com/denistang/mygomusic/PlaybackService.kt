@@ -36,6 +36,9 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -167,10 +170,42 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        session = MediaSession.Builder(this, player).setSessionActivity(open).build()
+        session = MediaSession.Builder(this, player).setSessionActivity(open).setCallback(voice).build()
         restore()
         instance = this
         main.postDelayed(saver, 15_000)
+    }
+
+    /** Plays [tracks] from [at]. */
+    fun start(tracks: List<JSONObject>, at: Int, shuffled: Boolean) {
+        asked(true)
+        player.setMediaItems(tracks.map(::item), at, C.TIME_UNSET)
+        shuffleFrom(at)
+        if (shuffled) {
+            player.shuffleModeEnabled = true
+            if (player.repeatMode == Player.REPEAT_MODE_ONE) player.repeatMode = Player.REPEAT_MODE_OFF
+        }
+        player.prepare()
+        player.play()
+    }
+
+    /** Puts [tracks] after the song that plays, or at the queue's end. */
+    fun add(tracks: List<JSONObject>, next: Boolean) {
+        val n = player.mediaItemCount
+        val at = if (next && n > 0) player.currentMediaItemIndex + 1 else n
+        val order = shuffled()
+        player.addMediaItems(at, tracks.map(::item))
+        // Shuffled, they come next or last there too.
+        val moved = order.map { if (it >= at) it + tracks.size else it }
+        val cut = if (next && n > 0) moved.indexOf(player.currentMediaItemIndex) + 1 else moved.size
+        val all = moved.take(cut) + (at until at + tracks.size) + moved.drop(cut)
+        if (all.size == player.mediaItemCount) player.setShuffleOrder(DefaultShuffleOrder(all.toIntArray(), System.nanoTime()))
+        save()
+    }
+
+    fun shuffle(on: Boolean) {
+        shuffleFrom(player.currentMediaItemIndex)
+        player.shuffleModeEnabled = on
     }
 
     /** Streams at [to] from the next song on: the one that plays keeps the file it began. */
@@ -213,7 +248,11 @@ class PlaybackService : MediaSessionService() {
         player.setShuffleOrder(DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
     }
 
+    /** Goes up with each choice of what to play: a search that took long must not undo a later one. */
+    var turn = 0
+
     fun asked(pick: Boolean) {
+        turn++
         askedAt = System.currentTimeMillis()
         picked = pick
         skipped = 0
@@ -273,6 +312,7 @@ class PlaybackService : MediaSessionService() {
         val n = player.mediaItemCount
         val out = JSONObject().put("index", player.currentMediaItemIndex).put("position", player.currentPosition)
             .put("shuffle", player.shuffleModeEnabled).put("repeat", player.repeatMode).put("level", level)
+            .put("order", JSONArray(shuffled().toList()))
         val list = ArrayList<JSONObject>(n)
         for (i in 0 until n) (player.getMediaItemAt(i).localConfiguration?.tag as? JSONObject)?.let { list.add(it) }
         disk.execute {
@@ -300,12 +340,37 @@ class PlaybackService : MediaSessionService() {
             val index = o.optInt("index")
             val at = good.indexOfFirst { it.first >= index }.coerceAtLeast(0)
             player.setMediaItems(good.map { it.second }, at, if (good[at].first == index) o.optLong("position").coerceAtLeast(0) else 0)
-            shuffleFrom(at)
+            val order = o.optJSONArray("order")?.let { a -> IntArray(a.length()) { a.optInt(it, -1) } }
+            if (order != null && order.sorted() == good.indices.toList()) player.setShuffleOrder(DefaultShuffleOrder(order, System.nanoTime()))
+            else shuffleFrom(at)
             player.shuffleModeEnabled = o.optBoolean("shuffle")
             player.repeatMode = o.optInt("repeat").coerceIn(0, 2)
         } catch (e: Exception) {
             Log.w("MyGo", "queue not restored: $e")
             player.clearMediaItems()
+        }
+    }
+
+    /** Assistants ask through the session, in words. */
+    private val voice = object : MediaSession.Callback {
+        // The system, and apps the listener lets read notifications. Others have the links, which tell nothing.
+        override fun onConnect(s: MediaSession, by: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            if (by.isTrusted || by.packageName == packageName) super.onConnect(s, by) else MediaSession.ConnectionResult.reject()
+
+        override fun onAddMediaItems(s: MediaSession, by: MediaSession.ControllerInfo, items: List<MediaItem>): ListenableFuture<List<MediaItem>> {
+            val words = items.firstOrNull()?.requestMetadata?.searchQuery
+                ?: return Futures.immediateFailedFuture(UnsupportedOperationException())
+            val out = SettableFuture.create<List<MediaItem>>()
+            Thread {
+                try {
+                    val f = Commands.find(if (words.isBlank()) emptyMap() else mapOf("q" to words))
+                    // A session queues from the first song given.
+                    out.set((f.tracks.drop(f.index) + f.tracks.take(f.index)).map(::item))
+                } catch (e: Exception) {
+                    out.setException(e)
+                }
+            }.start()
+            return out
         }
     }
 

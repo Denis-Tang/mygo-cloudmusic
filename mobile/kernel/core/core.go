@@ -87,14 +87,19 @@ func Call(method string, args []byte) (out []byte) {
 }
 
 type request struct {
-	ID     int64  `json:"id"`
-	Key    string `json:"key"`
-	Query  string `json:"query"`
-	Level  string `json:"level"`
-	Limit  int    `json:"limit"`
-	Like   bool   `json:"like"`
-	ByDate bool   `json:"byDate"`
-	ByAI   bool   `json:"byAI"`
+	ID    int64  `json:"id"`
+	Key   string `json:"key"`
+	Query string `json:"query"`
+	Level string `json:"level"`
+	Limit int    `json:"limit"`
+	Like  bool   `json:"like"`
+	// What an agent asks to hear: see find.
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Playlist string `json:"playlist"`
+	Source   string `json:"source"`
+	ByDate   bool   `json:"byDate"`
+	ByAI     bool   `json:"byAI"`
 }
 
 var methods = map[string]func(request) (any, error){
@@ -112,6 +117,7 @@ var methods = map[string]func(request) (any, error){
 	"like":      func(a request) (any, error) { return a.Like, netease.Like(a.ID, a.Like) },
 	"lyrics":    lyric,
 	"stream":    stream,
+	"find":      find,
 }
 
 func account() (any, error) {
