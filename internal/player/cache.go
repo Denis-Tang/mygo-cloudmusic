@@ -14,7 +14,7 @@ import (
 )
 
 // Cache keeps the songs played on disk, so that they play again at once,
-// and without the network: each as <id>-<level>.mp3 or .flac, with what
+// and without the network: each as <id>-<level>.<type>, with what
 // its stream was beside it in <id>-<level>.json. Once they take more than
 // the limit, those played longest ago go first.
 type Cache struct {
@@ -42,24 +42,31 @@ func cacheKey(id int64, level string) string { return fmt.Sprintf("%d-%s", id, l
 // keepable reports whether a song of level and type ext may be kept: they
 // name its file, so only those known, which keep it in the cache's folder.
 func keepable(level, ext string) bool {
-	return slices.Contains(netease.Levels, level) && (ext == "mp3" || ext == "flac")
+	return slices.Contains(netease.Levels, level) && netease.SupportedAudioType(ext)
 }
 
 // lookup returns a song kept at level or a better one, open to read, with
 // its stream.
 func (c *Cache) lookup(id int64, level string) (*download, *netease.Stream, bool) {
+	at := max(slices.Index(netease.Levels, level), 0)
+	return c.lookupLevels(id, netease.Levels[at:])
+}
+
+func (c *Cache) lookupLevels(id int64, levels []string) (*download, *netease.Stream, bool) {
 	if c == nil {
 		return nil, nil, false
 	}
-	at := max(slices.Index(netease.Levels, level), 0)
-	for _, lv := range netease.Levels[at:] {
+	for _, lv := range levels {
+		if !slices.Contains(netease.Levels, lv) {
+			continue
+		}
 		key := cacheKey(id, lv)
 		meta, err := os.ReadFile(filepath.Join(c.dir, key+".json"))
 		if err != nil {
 			continue
 		}
 		var st netease.Stream
-		if json.Unmarshal(meta, &st) != nil || !keepable(lv, st.Type) {
+		if json.Unmarshal(meta, &st) != nil || st.Level != lv || !netease.SupportedAudioType(st.Type) {
 			continue
 		}
 		path := filepath.Join(c.dir, key+"."+st.Type)
@@ -171,7 +178,7 @@ func (c *Cache) songs() []cachedSong {
 	var out []cachedSong
 	for _, e := range entries {
 		ext := filepath.Ext(e.Name())
-		if ext != ".mp3" && ext != ".flac" {
+		if !netease.SupportedAudioType(strings.TrimPrefix(ext, ".")) {
 			continue
 		}
 		info, err := e.Info()

@@ -433,7 +433,7 @@ var ErrUnavailable = errors.New("当前内容无法完整播放")
 type Stream struct {
 	URL  string `json:"-"`
 	Size int64  `json:"size"` // in bytes
-	// Type is the format: mp3, or flac for the lossless levels.
+	// Type is the reported container or format, not necessarily the codec.
 	Type string `json:"type"`
 	// Level is the level served, which may be below the one asked for.
 	Level string `json:"level"`
@@ -447,12 +447,17 @@ type Stream struct {
 // Levels are the stream levels, from the lowest.
 var Levels = []string{"standard", "higher", "exhigh", "lossless", "hires", "jymaster"}
 
-// Lossless reports whether level streams FLAC.
+// Lossless reports whether level requests FLAC.
 func Lossless(level string) bool {
 	return level == "lossless" || level == "hires" || level == "jymaster"
 }
 
-// SongURL returns where to stream a track, MP3 or FLAC, at level (one of
+// SupportedAudioType lists the exact format names also used as cache extensions.
+func SupportedAudioType(typ string) bool {
+	return typ == "mp3" || typ == "flac" || typ == "mp4" || typ == "m4a"
+}
+
+// SongURL returns where to stream a track at level (one of
 // Levels) or the best below it the listener may play. It goes through
 // the eapi, which carries the session, so VIP songs play for subscribers.
 func SongURL(id int64, level string) (*Stream, error) {
@@ -509,7 +514,7 @@ func SongURL(id int64, level string) (*Stream, error) {
 	}
 	s := d.Stream
 	s.Type = strings.ToLower(s.Type)
-	if s.Type != "" && s.Type != "mp3" && s.Type != "flac" {
+	if s.Type != "" && !SupportedAudioType(s.Type) {
 		return nil, fmt.Errorf("暂不支持平台返回的音频格式：%s", s.Type)
 	}
 	if d.Peak != nil {

@@ -355,7 +355,7 @@ type stream interface {
 	source() (*download, *spectrum)
 }
 
-// openStream opens the song dl fetches, MP3 or FLAC, as its first bytes
+// openStream opens the song dl fetches, MP3, FLAC or MP4, as its first bytes
 // say. An MP3 says nothing of its length: durationMs is it.
 func openStream(dl *download, durationMs int64) (stream, error) {
 	if durationMs > 0 {
@@ -392,6 +392,8 @@ func openShared(dl *download, durationMs int64) (stream, error) {
 		s.spec, s.drop = nil, dl.release
 	case *flacStream:
 		s.spec, s.drop = nil, dl.release
+	case *m4aStream:
+		s.drop = dl.release
 	}
 	return s, nil
 }

@@ -29,6 +29,7 @@ var (
 	nowPlayingClear       = mygo.NowPlaying.Clear
 	nowPlayingOnCommand   = mygo.NowPlaying.OnCommand
 	openTrack             = (*Player).open
+	songURL               = netease.SongURL
 	fetchCover            = netease.Fetch
 	loadAsync             = func(fn func()) { go fn() }
 	newOutput             = func(d audio.Decoder) playbackOutput { return audio.NewPlayer(d) }
@@ -955,16 +956,23 @@ func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem
 		return st, s, nil
 	}
 	dl, info, ok := p.Cache.lookup(t.ID, level)
-	if !ok {
-		var err error
-		info, err = netease.SongURL(t.ID, level)
-		if err != nil {
-			return nil, nil, err
+	var firstErr error
+	for {
+		if !ok {
+			var err error
+			info, err = songURL(t.ID, level)
+			if err != nil {
+				if firstErr != nil && errors.Is(err, netease.ErrUnavailable) {
+					return nil, nil, firstErr // A failed fallback must not skip the song.
+				}
+				return nil, nil, err
+			}
+			dl = p.Cache.download(t.ID, info)
 		}
-		dl = p.Cache.download(t.ID, info)
-	}
-	s, err := openStream(dl, t.Duration)
-	if err != nil {
+		s, err := openStream(dl, t.Duration)
+		if err == nil {
+			return info, s, nil
+		}
 		dl.mu.Lock()
 		downloadErr := dl.err
 		dl.mu.Unlock()
@@ -972,9 +980,20 @@ func (p *Player) open(t netease.Track, level string, loc Local, onDisk bool, rem
 		if downloadErr != nil {
 			return nil, nil, downloadErr
 		}
-		return nil, nil, fmt.Errorf("音频解码失败：%w", err)
+		err = fmt.Errorf("音频解码失败：%w", err)
+		if firstErr != nil || (info.Type != "mp4" && info.Type != "m4a") || info.Level == "standard" {
+			return nil, nil, err
+		}
+		// MP4 can carry codecs other than AAC. Try one lower MP3 tier,
+		// without picking up the same higher-quality cache entry again.
+		firstErr = err
+		if netease.Lossless(info.Level) && netease.Lossless(level) {
+			level = "exhigh"
+		} else {
+			level = "standard"
+		}
+		dl, info, ok = p.Cache.lookupLevels(t.ID, []string{level})
 	}
-	return info, s, nil
 }
 
 // remoteType names the format a URL serves, by its end.
