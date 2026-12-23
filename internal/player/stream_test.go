@@ -450,3 +450,34 @@ func TestMP3SeekOversizedID3DoesNotPanic(t *testing.T) {
 		_ = err
 	}
 }
+
+// An MP3 opened with unknown duration reports Len() == -1 and still seeks past
+// preroll by skipping decoded frames instead of silently restarting at 0:00.
+func TestMP3SeekWithUnknownDuration(t *testing.T) {
+	b, err := os.ReadFile("testdata/seek.mp3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := decodeAll(t, b)
+	s, err := openMP3Stream(downloaded(b), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Len(); got != -1 {
+		t.Fatalf("Len() = %d, want -1 when duration is unknown", got)
+	}
+	const target = int64(44100) // 1s, well past preroll (4608 frames)
+	if err := s.SetPosition(target); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]float32, 4096)
+	n, err := s.Read(buf)
+	if err != nil || n == 0 {
+		t.Fatalf("Read: n=%d err=%v", n, err)
+	}
+	if d := maxDiff(buf[:n], ref[target*2:]); d > 1e-4 {
+		t.Fatalf("seek to %d with unknown duration: off by up to %.4f", target, d)
+	}
+}
+

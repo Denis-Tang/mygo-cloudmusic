@@ -424,7 +424,7 @@ type mp3Stream struct {
 	frames  int64 // the song's length in frames, from its duration
 	start   int64 // the first audio frame's byte, after the ID3 tag
 	pos     int64 // the frame decoded next
-	skip    int   // bytes of decoded audio to drop after a seek
+	skip    int64 // bytes of decoded audio to drop after a seek
 	buf     []byte
 	spec    *spectrum
 	drop    func() // lets the download go, as the stream closes
@@ -457,7 +457,12 @@ func id3Size(dl *download) int64 {
 
 func (s *mp3Stream) SampleRate() int { return s.rate }
 func (s *mp3Stream) Channels() int   { return 2 }
-func (s *mp3Stream) Len() int64      { return s.frames }
+func (s *mp3Stream) Len() int64 {
+	if s.frames <= 0 {
+		return -1
+	}
+	return s.frames
+}
 
 func (s *mp3Stream) Read(dst []float32) (int, error) {
 	n := len(dst) / 2 * 4
@@ -466,8 +471,8 @@ func (s *mp3Stream) Read(dst []float32) (int, error) {
 	}
 	b := s.buf[:n]
 	for s.skip > 0 {
-		got, err := io.ReadFull(s.dec, b[:min(n, s.skip)])
-		s.skip -= got
+		got, err := io.ReadFull(s.dec, b[:int(min(int64(n), s.skip))])
+		s.skip -= int64(got)
 		if err != nil {
 			s.skip = 0
 		}
@@ -498,8 +503,16 @@ func (s *mp3Stream) Read(dst []float32) (int, error) {
 const preroll = 4 * 1152
 
 func (s *mp3Stream) SetPosition(frame int64) error {
+	if frame < 0 {
+		frame = 0
+	}
 	var off int64
-	if from := min(frame-preroll, s.frames); from > 0 && s.frames > 0 {
+	skipFrames := min(frame, preroll)
+	if s.frames <= 0 {
+		// Unknown total length: decode from the start and skip to frame so
+		// seeks past preroll do not silently restart at 0:00.
+		skipFrames = frame
+	} else if from := min(frame-preroll, s.frames); from > 0 {
 		size := s.dl.totalSize()
 		if size <= 0 {
 			size = s.dl.waitFor(math.MaxInt64)
@@ -516,9 +529,9 @@ func (s *mp3Stream) SetPosition(frame int64) error {
 		return err
 	}
 	s.dec, s.pos = dec, frame
-	// Drop what comes before frame: the preroll, or near the start, all
-	// of it from there.
-	s.skip = int(min(frame, preroll)) * 4
+	// Drop what comes before frame: the preroll, or near the start (or when
+	// total length is unknown), all of it from there.
+	s.skip = skipFrames * 4
 	return nil
 }
 
