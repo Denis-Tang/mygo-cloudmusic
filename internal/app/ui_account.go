@@ -90,11 +90,13 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.loadMine(prof.UserID)
 }
 
+var qrKey = netease.QRKey
+
 func (a *app) openLogin() {
 	a.login = loginState{open: true, gen: a.login.gen + 1}
 	gen := a.login.gen
 	go func() {
-		key, err := netease.QRKey()
+		key, err := qrKey()
 		var code *qr.Code
 		if err == nil {
 			code, err = qr.Encode(netease.LoginURL(key), qr.M)

@@ -87,3 +87,16 @@ func TestClassifyArtistAI(t *testing.T) {
 		t.Errorf("false positive on indie band: %s", reason)
 	}
 }
+
+// Non-ASCII Latin letters such as "á" in "Cláudio" stay part of the word so
+// they do not falsely match "udio", while CJK-adjacent AI keywords still match.
+func TestClassifyRespectsUnicodeWordBoundaries(t *testing.T) {
+	for _, bio := range []string{"Cláudio Arrau plays Chopin", "Gravação de áudio ao vivo"} {
+		if ai, reason := Classify(&netease.ArtistSnapshot{ID: 8, BriefDesc: bio}); ai {
+			t.Errorf("false positive on %q: %s", bio, reason)
+		}
+	}
+	if ai, _ := Classify(&netease.ArtistSnapshot{ID: 9, BriefDesc: "用suno创作的独立单曲"}); !ai {
+		t.Error("expected CJK-adjacent 'suno' tag to still be flagged")
+	}
+}

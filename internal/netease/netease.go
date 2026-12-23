@@ -493,6 +493,7 @@ func SongURL(id int64, level string) (*Stream, error) {
 	}
 	d := res.Data[0]
 	if d.Code != 0 && d.Code != 200 && d.Code != -110 && d.Code != 404 {
+		calls.refuse(d.Code)
 		return nil, &apiError{Code: d.Code, Message: d.Message}
 	}
 	trial := len(d.FreeTrialInfo) > 0 && string(d.FreeTrialInfo) != "null"

@@ -473,7 +473,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 			}
 			ui.Text(c, "纯音乐，请欣赏").FontSize(20).FontWeight(700).TextColor(pal.ink.Alpha(0.64))
 		})
-		a.quietCard(c, dim, h*0.18)
+		a.quietCard(c, dim, h*0.18, pal.ink)
 		return
 	}
 	pos := pl.Position()
@@ -497,7 +497,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 		// Under the hot comment, gone, not drawn faint.
 		scroll.Invisible()
 	}
-	defer a.quietCard(c, dim, h*0.18)
+	defer a.quietCard(c, dim, h*0.18, pal.ink)
 	a.timedLines(c, scroll, lines, pos, cur, lag, linesStyle{size: lyricSize, weight: 700, lineHeight: 1.28, quiet: quiet, ink: pal.ink, syncWords: pl.Ready()}, nil)
 }
 

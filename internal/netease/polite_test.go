@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -223,5 +224,29 @@ func TestGateCapsInFlight(t *testing.T) {
 	case <-taken:
 	case <-time.After(time.Second):
 		t.Fatal("a call did not go out once a slot was free")
+	}
+}
+
+// A per-song -460 refusal inside an HTTP 200 SongURL payload still pauses
+// account-mutating calls through the global risk-control gate.
+func TestSongURLPerItem460PausesGate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"data":[{"id":1,"code":-460,"message":"Cheating"}]}`))
+	}))
+	defer srv.Close()
+
+	oldDomain, oldCalls, oldJar := eapiDomain, calls, httpClient.Jar
+	t.Cleanup(func() { eapiDomain, calls, httpClient.Jar = oldDomain, oldCalls, oldJar })
+	jar, _ := cookiejar.New(nil)
+	httpClient.Jar = jar
+	eapiDomain = srv.URL
+	calls, _ = newFakeGate()
+
+	if _, err := SongURL(1, "exhigh"); err == nil {
+		t.Fatal("SongURL succeeded on -460 item code")
+	}
+	if err := Like(1, true); !errors.Is(err, ErrPaused) {
+		t.Fatalf("write after SongURL -460: err = %v, want ErrPaused", err)
 	}
 }

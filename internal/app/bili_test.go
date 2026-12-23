@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -63,12 +65,12 @@ func TestBiliFeedCardOpensPlaylist(t *testing.T) {
 // Words are searched for; a link, a BV or an av number names one video.
 func TestBiliLink(t *testing.T) {
 	for q, want := range map[string]bool{
-		"周杰伦":                                    false,
-		"avril lavigne":                            false,
-		"BV1xx411c7mD":                             true,
-		"av170001":                                 true,
+		"周杰伦":           false,
+		"avril lavigne": false,
+		"BV1xx411c7mD":  true,
+		"av170001":      true,
 		"https://www.bilibili.com/video/BV1xx411c7mD": true,
-		"b23.tv/abc":                               true,
+		"b23.tv/abc": true,
 	} {
 		if got := biliLink(q); got != want {
 			t.Errorf("%q: link %v, want %v", q, got, want)
@@ -275,5 +277,57 @@ func TestSearchedVideoShowsOverFeed(t *testing.T) {
 	tt.Frame()
 	if a.route.page != pageBiliPlaylist || a.route.id != pl.ID {
 		t.Fatalf("route %+v, want the video's playlist", a.route)
+	}
+}
+
+// biliProbeQuery handles ASCII pipes without panicking or slicing mid-rune,
+// and loadBili surfaces link resolve errors while dropping stale responses.
+func TestBiliProbeQueryASCIIPipeAndLoadBiliGuards(t *testing.T) {
+	if got := biliProbeQuery("|《晴天》"); got != "晴天" {
+		t.Fatalf("biliProbeQuery trailing ASCII pipe = %q, want 晴天", got)
+	}
+	if got := biliProbeQuery("翻唱 | 周杰伦《晴天》"); got != "晴天 - 周杰伦" {
+		t.Fatalf("biliProbeQuery ASCII pipe = %q, want 晴天 - 周杰伦", got)
+	}
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	postCh := make(chan func(), 4)
+	a.post = func(fn func()) { postCh <- fn }
+
+	oldResolve := biliResolve
+	biliResolve = func(context.Context, string) (bilibili.Video, error) {
+		return bilibili.Video{}, errors.New("视频不存在")
+	}
+	t.Cleanup(func() { biliResolve = oldResolve })
+
+	a.loadBili("BV1xx411c7mD")
+	select {
+	case fn := <-postCh:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for loadBili link failure")
+	}
+	if a.biliErr != "视频不存在" {
+		t.Fatalf("biliErr = %q, want link resolve error surfaced", a.biliErr)
+	}
+
+	// Returning to the feed before a slow resolve completes drops the stale callback.
+	gate := make(chan struct{})
+	biliResolve = func(context.Context, string) (bilibili.Video, error) {
+		<-gate
+		return bilibili.Video{Bvid: "BV1xx411c7mD", Aid: 9, Title: "Late"}, nil
+	}
+	a.loadBili("BV1xx411c7mD")
+	a.backToBiliFeed()
+	close(gate)
+	select {
+	case fn := <-postCh:
+		fn()
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for stale loadBili callback")
+	}
+	if len(a.biliHits) != 0 || a.biliShown != "" {
+		t.Fatalf("stale search overwrote feed: shown=%q hits=%d", a.biliShown, len(a.biliHits))
 	}
 }

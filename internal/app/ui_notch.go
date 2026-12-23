@@ -458,8 +458,10 @@ func (n *notch) expanded(c *ui.Context, tr *netease.Track, open, left float32) {
 					a.artistLinks(c, tr, white.Alpha(0.82), white).FontSize(12.5).SingleLine()
 				}
 			})
-			accent, _ := accentColors(a.settings.AccentColor, true)
-			a.likeButton(c.Key("like"), tr, 17, white.Alpha(0.82), accent)
+			if tr.ID > 0 || tr.ProgramID != 0 {
+				accent, _ := accentColors(a.settings.AccentColor, true)
+				a.likeButton(c.Key("like"), tr, 17, white.Alpha(0.82), accent)
+			}
 			n.levels(c, tr, 26, 22, 5)
 		})
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {

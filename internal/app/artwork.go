@@ -9,6 +9,7 @@ import (
 	_ "image/png"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -59,23 +60,31 @@ type npCoverTone struct {
 // data, which takes a fraction of the pixels. Its methods run on the main
 // thread; post runs a function there.
 type artCache struct {
-	art   map[string]*artwork
-	busy  map[string]bool
-	sem   chan struct{}
-	post  func(func())
-	now   func() time.Time
-	swept time.Time
-	asked time.Time // when a cover was last asked for
+	art    map[string]*artwork
+	busy   map[string]bool
+	active map[string]bool // keys requested by the latest build, including pending loads
+	sem    chan struct{}
+	post   func(func())
+	now    func() time.Time
+	swept  time.Time
+	asked  time.Time // when a cover was last asked for
 }
 
 // artKeep is how long a cover not asked for stays: the pages scrolled
 // through over a session show thousands.
 const artKeep = 5 * time.Minute
 
-const artRetry = 10 * time.Second
+const (
+	artRetry       = 10 * time.Second
+	artMaxEntries  = 256
+	artMaxBackdrop = 32
+)
 
 func newArtCache(post func(func())) *artCache {
-	return &artCache{art: map[string]*artwork{}, busy: map[string]bool{}, sem: make(chan struct{}, 8), post: post, now: time.Now, swept: time.Now()}
+	return &artCache{
+		art: map[string]*artwork{}, busy: map[string]bool{}, active: map[string]bool{},
+		sem: make(chan struct{}, 8), post: post, now: time.Now, swept: time.Now(),
+	}
 }
 
 // sweep drops the covers not asked for in artKeep before the last one
@@ -94,6 +103,49 @@ func (c *artCache) sweep(now time.Time) {
 	}
 }
 
+// The limits are soft while the page itself needs more covers. Evicting a
+// current key would make the next redraw start another load and redraw again.
+func (c *artCache) evictOverflow(keep string) {
+	evictOldest := func(onlyBackdrop bool) bool {
+		var oldestKey string
+		var oldestTime time.Time
+		found := false
+		for k, a := range c.art {
+			if k == keep || c.active[k] {
+				continue
+			}
+			if onlyBackdrop && !strings.HasSuffix(k, "#backdrop") {
+				continue
+			}
+			if !found || a.used.Before(oldestTime) {
+				oldestKey, oldestTime, found = k, a.used, true
+			}
+		}
+		if !found {
+			return false
+		}
+		delete(c.art, oldestKey)
+		return true
+	}
+	backdrops := 0
+	for k := range c.art {
+		if strings.HasSuffix(k, "#backdrop") {
+			backdrops++
+		}
+	}
+	for backdrops > artMaxBackdrop {
+		if !evictOldest(true) {
+			break
+		}
+		backdrops--
+	}
+	for len(c.art) > artMaxEntries {
+		if !evictOldest(false) {
+			break
+		}
+	}
+}
+
 // get returns the cover at url, or nil while it loads.
 func (c *artCache) get(url string, backdrop bool) *artwork {
 	if url == "" {
@@ -103,6 +155,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 	if backdrop {
 		key += "#backdrop"
 	}
+	c.active[key] = true
 	now := c.now()
 	c.sweep(now)
 	c.asked = now
@@ -127,8 +180,15 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 	}
 	c.busy[key] = true
 	go func() {
+		released := false
+		release := func() {
+			if !released {
+				released = true
+				<-c.sem
+			}
+		}
+		defer release()
 		bmp, img, err := loadArt(url)
-		<-c.sem
 		var blurred, stage, arc *image.RGBA
 		var tint ui.Color
 		var tone npCoverTone
@@ -141,10 +201,12 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 				arc = arcBlur(img)
 			}
 		}
+		release()
 		c.post(func() {
 			delete(c.busy, key)
 			if err != nil {
 				c.art[key] = &artwork{failed: true, used: c.now()}
+				c.evictOverflow(key)
 				time.AfterFunc(artRetry, func() { c.post(func() {}) })
 				return
 			}
@@ -157,6 +219,7 @@ func (c *artCache) get(url string, backdrop bool) *artwork {
 				a.stage = ui.NewBitmap(stage)
 			}
 			c.art[key] = a
+			c.evictOverflow(key)
 		})
 	}()
 	return nil
@@ -479,29 +542,44 @@ func blurImage(img image.Image) *image.RGBA {
 }
 
 // boxBlur blurs px of n×n pixels by a box of radius r, across then down,
-// clamping at the edges.
+// clamping at the edges, using an O(n²) sliding-window sum.
 func boxBlur(px, tmp [][3]float64, n, r int) {
+	if n <= 0 || r <= 0 {
+		return
+	}
+	inv := 1.0 / float64(2*r+1)
 	at := func(i int) int { return max(0, min(n-1, i)) }
 	for y := range n {
-		for x := range n {
-			var s [3]float64
-			for k := -r; k <= r; k++ {
-				p := px[y*n+at(x+k)]
-				s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
-			}
-			d := float64(2*r + 1)
-			tmp[y*n+x] = [3]float64{s[0] / d, s[1] / d, s[2] / d}
+		row := y * n
+		var s [3]float64
+		for k := -r; k <= r; k++ {
+			p := px[row+at(k)]
+			s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
+		}
+		tmp[row] = [3]float64{s[0] * inv, s[1] * inv, s[2] * inv}
+		for x := 1; x < n; x++ {
+			out := px[row+at(x-r-1)]
+			in := px[row+at(x+r)]
+			s[0] += in[0] - out[0]
+			s[1] += in[1] - out[1]
+			s[2] += in[2] - out[2]
+			tmp[row+x] = [3]float64{s[0] * inv, s[1] * inv, s[2] * inv}
 		}
 	}
-	for y := range n {
-		for x := range n {
-			var s [3]float64
-			for k := -r; k <= r; k++ {
-				p := tmp[at(y+k)*n+x]
-				s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
-			}
-			d := float64(2*r + 1)
-			px[y*n+x] = [3]float64{s[0] / d, s[1] / d, s[2] / d}
+	for x := range n {
+		var s [3]float64
+		for k := -r; k <= r; k++ {
+			p := tmp[at(k)*n+x]
+			s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
+		}
+		px[x] = [3]float64{s[0] * inv, s[1] * inv, s[2] * inv}
+		for y := 1; y < n; y++ {
+			out := tmp[at(y-r-1)*n+x]
+			in := tmp[at(y+r)*n+x]
+			s[0] += in[0] - out[0]
+			s[1] += in[1] - out[1]
+			s[2] += in[2] - out[2]
+			px[y*n+x] = [3]float64{s[0] * inv, s[1] * inv, s[2] * inv}
 		}
 	}
 }

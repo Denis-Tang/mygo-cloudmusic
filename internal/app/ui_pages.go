@@ -473,13 +473,15 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 	// An album's page has no column of the album its songs are on.
 	wide := w-a.sidebarWidth() > 820 && a.route.page != pageAlbum
 	top, bottom := a.insets(c)
-	// Rows out of view are not built, their marks with them: a list
-	// scrolled away from its start or end has content under the bars.
-	a.underTop = true
-	a.scrollY = 260
+	// Rows out of view are not built, their marks with them: only mark the
+	// header as scrolled past when the list built rows and omitted row 0,
+	// avoiding a first-frame flash before startMark has measured bounds.
+	builtAny, seenStart := false, false
 	rows := len(tracks) + 1 + len(footer)
 	ui.List(c.Key(keyOf(a.route)), &a.trackList, rows, func(i int) {
+		builtAny = true
 		if i == 0 {
+			seenStart = true
 			ui.Column(c).PaddingX(12).Children(func() {
 				a.startMark(c)
 				header(c)
@@ -492,6 +494,10 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 		}
 		a.trackRow(c, tracks, i-1, covers, wide, pid, cur)
 	}).Grow(1).Padding(top+pageGap, a.pagePadX(c)-12, bottom+32, a.pagePadX(c)-12).ScrollbarInsets(top, 0, bottom, 0)
+	if builtAny && !seenStart {
+		a.underTop = true
+		a.scrollY = 260
+	}
 }
 
 // trackRow renders a single track entry for both virtualized track lists and

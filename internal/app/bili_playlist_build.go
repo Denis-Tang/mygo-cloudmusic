@@ -19,6 +19,7 @@ import (
 // say yes.
 type biliDraft struct {
 	open    bool
+	gen     int
 	video   *bilibili.Video
 	cands   []biliCand
 	loading bool
@@ -29,7 +30,7 @@ type biliDraft struct {
 // biliReadTracklist reads a video's parts, text and comment, guesses the
 // songs, and looks each up on NetEase. ai says the music was made by a
 // machine, which the site does not hold.
-func biliReadTracklist(v bilibili.Video) ([]biliCand, bool) {
+func biliReadTracklist(v bilibili.Video) (bilibili.Video, []biliCand, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	full := v
@@ -38,23 +39,28 @@ func biliReadTracklist(v bilibili.Video) ([]biliCand, bool) {
 	}
 	comment, _ := bilibili.UpperComments(ctx, full)
 	if biliAISong(full.Desc) || biliAISong(comment) {
-		return nil, true
+		return full, nil, true
 	}
 	chapters, _ := bilibili.Chapters(ctx, full)
 	cands := biliExtract(full, comment, chapters)
 	biliMatch(cands)
-	return cands, false
+	return full, cands, false
 }
 
 // startBiliPlaylist opens the draft of a video, to look at before keeping
 // it.
 func (a *app) startBiliPlaylist(v bilibili.Video) {
-	a.biliDraft = biliDraft{open: true, loading: true, video: &v}
+	gen := a.biliDraft.gen + 1
+	a.biliDraft = biliDraft{open: true, gen: gen, loading: true, video: &v}
 	go func() {
 		defer diag.Recover("bili-draft")
-		cands, ai := biliReadTracklist(v)
+		full, cands, ai := biliReadTracklist(v)
 		a.post(func() {
+			if gen != a.biliDraft.gen || !a.biliDraft.open {
+				return
+			}
 			a.biliDraft.loading = false
+			a.biliDraft.video = &full
 			a.biliDraft.ai = ai
 			a.biliDraft.cands = cands
 			if !ai && len(cands) == 0 {
@@ -96,10 +102,10 @@ func (a *app) openBiliVideo(v bilibili.Video, play bool) {
 	a.redraw()
 	go func() {
 		defer diag.Recover("bili-playlist")
-		cands, ai := biliReadTracklist(v)
+		full, cands, ai := biliReadTracklist(v)
 		a.post(func() {
 			delete(a.biliBuilding, v.Bvid)
-			pl := a.makeBiliPlaylist(v, cands, ai)
+			pl := a.makeBiliPlaylist(full, cands, ai)
 			a.biliPreview = &pl
 			a.open(route{page: pageBiliPlaylist, id: pl.ID})
 			if play {

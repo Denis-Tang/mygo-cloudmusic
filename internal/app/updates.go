@@ -58,11 +58,14 @@ func (a *app) useUpdater() {
 // checkUpdates looks for a newer version now, and again every updateEvery,
 // for the hint the account row shows while there is one.
 func (a *app) checkUpdates() {
+	if a.quitting {
+		return
+	}
 	a.checkedAt = time.Now()
 	a.fetchUpdate()
 	time.AfterFunc(updateEvery, func() {
 		mygo.RunOnMain(func() {
-			if a.win != nil {
+			if a.win != nil && !a.quitting {
 				a.checkUpdates()
 			}
 		})
@@ -73,7 +76,7 @@ func (a *app) checkUpdates() {
 // already known, or the feed was asked within updateLeast: an app left open
 // hears of a version sooner than the next updateEvery.
 func (a *app) checkUpdatesSoon() {
-	if !updateDue(a.checkedAt, a.update != nil, time.Now()) {
+	if a.quitting || !updateDue(a.checkedAt, a.update != nil, time.Now()) {
 		return
 	}
 	a.checkedAt = time.Now()
@@ -96,6 +99,9 @@ func (a *app) fetchUpdate() {
 			return
 		}
 		a.post(func() {
+			if a.quitting {
+				return
+			}
 			a.update = up
 		})
 	}()
