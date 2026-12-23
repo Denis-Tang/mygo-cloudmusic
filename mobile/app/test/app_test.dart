@@ -95,6 +95,33 @@ void main() {
     expect(label('搜索'), findsOneWidget);
   });
 
+  // Where height is short the tabs rest folded, and still open to change page.
+  testWidgets('tabs rest folded on a phone on its side', (t) async {
+    await start(t, const Size(844, 390));
+    expect(label('搜索'), findsNothing);
+    await t.tap(label('展开标签栏'));
+    await t.pumpAndSettle();
+    await t.tap(label('搜索'));
+    await t.pumpAndSettle();
+    expect(find.byType(CupertinoSearchTextField), findsOneWidget);
+    expect(label('搜索'), findsNothing);
+  });
+
+  // A quality chosen on the playing page is the one the player is told.
+  testWidgets('quality is chosen', (t) async {
+    await start(t, const Size(390, 844));
+    await t.tap(label('播放每日推荐'));
+    await t.pumpAndSettle();
+    await t.tap(label('正在播放：歌1，歌手1'));
+    await t.pumpAndSettle();
+    await t.tap(label('音质：极高'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('无损'));
+    await t.pumpAndSettle();
+    expect(calls.last.method, 'level');
+    expect(calls.last.arguments, 'lossless');
+  });
+
   // The playing page opens from the bar, and closes by a drag down and by back.
   testWidgets('playing page opens and closes', (t) async {
     await start(t, const Size(390, 844));

@@ -244,6 +244,7 @@ class PlayerState extends ChangeNotifier {
   void previous() => _do('previous');
   void jump(int i) => _do('jump', i);
   void setShuffle(bool on) => _do('shuffle', on);
+  void setLevel(String l) => _do('level', l);
   void cycleRepeat() => _do('repeat', const [2, 0, 1][repeat]);
 
   void seek(int ms) {
@@ -253,6 +254,9 @@ class PlayerState extends ChangeNotifier {
     _do('seek', ms);
   }
 }
+
+/// The qualities songs stream at, from the lowest, named as on the desktop.
+const levels = {'standard': '标准', 'higher': '较高', 'exhigh': '极高', 'lossless': '无损', 'hires': 'Hi-Res', 'jymaster': '超清母带'};
 
 final session = Session();
 final player = PlayerState();

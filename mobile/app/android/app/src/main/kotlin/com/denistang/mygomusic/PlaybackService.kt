@@ -150,6 +150,17 @@ class PlaybackService : MediaSessionService() {
         main.postDelayed(saver, 15_000)
     }
 
+    /** Streams at [to] from the next song on: the one that plays keeps the file it began. */
+    fun use(to: String) {
+        if (to == level) return
+        level = to
+        val at = player.currentMediaItemIndex
+        val items = (0 until player.mediaItemCount).map { item(player.getMediaItemAt(it).localConfiguration!!.tag as JSONObject) }
+        if (at + 1 < items.size) player.replaceMediaItems(at + 1, items.size, items.subList(at + 1, items.size))
+        if (at > 0) player.replaceMediaItems(0, at, items.subList(0, at))
+        save()
+    }
+
     fun asked(pick: Boolean) {
         askedAt = System.currentTimeMillis()
         picked = pick

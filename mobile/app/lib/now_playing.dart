@@ -233,8 +233,29 @@ class Controls extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        const Scrubber(),
-        const SizedBox(height: 6),
+        Stack(
+          alignment: Alignment.bottomCenter,
+          children: [
+            const Padding(padding: EdgeInsets.only(bottom: 10), child: Scrubber()),
+            Pressable(
+              label: '音质：${levels[player.level]}',
+              onTap: () => showLevels(context),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(color: const Color(0x26FFFFFF), shape: corners(6)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    child: Text(
+                      levels[player.level] ?? '',
+                      style: const TextStyle(color: _soft, fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -571,6 +592,26 @@ class _LyricsViewState extends State<LyricsView> with SingleTickerProviderStateM
     );
   }
 }
+
+void showLevels(BuildContext context) => showCupertinoModalPopup<void>(
+  context: context,
+  builder: (context) => CupertinoActionSheet(
+    title: const Text('音质'),
+    message: const Text('无损及以上需要黑胶 VIP，没有时播放所能播放的最高音质；下一首开始生效'),
+    actions: [
+      for (final l in levels.entries)
+        CupertinoActionSheetAction(
+          isDefaultAction: l.key == player.level,
+          onPressed: () {
+            Navigator.pop(context);
+            player.setLevel(l.key);
+          },
+          child: Text(l.value),
+        ),
+    ],
+    cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+  ),
+);
 
 void showQueue(BuildContext context) {
   final row = ScrollController(initialScrollOffset: math.max(0, player.index - 2) * 58);

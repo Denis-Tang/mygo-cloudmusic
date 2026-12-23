@@ -108,7 +108,7 @@ class MainActivity : FlutterActivity() {
             "seek" -> p.seekTo((call.arguments as Number).toLong())
             "shuffle" -> p.shuffleModeEnabled = call.arguments as Boolean
             "repeat" -> p.repeatMode = call.arguments as Int
-            "level" -> PlaybackService.level = call.arguments as String
+            "level" -> { s.use(call.arguments as String); send(s, false) }
             else -> throw IllegalArgumentException(call.method)
         }
     }
