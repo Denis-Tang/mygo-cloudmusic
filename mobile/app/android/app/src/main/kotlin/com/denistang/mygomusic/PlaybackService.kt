@@ -307,7 +307,11 @@ class PlaybackService : MediaSessionService() {
      * as they come near: changing a long queue at once would hold the interface up.
      */
     private fun freshen() {
-        fresh(player.nextMediaItemIndex)
+        val t = player.currentTimeline
+        val next = player.nextMediaItemIndex
+        fresh(next)
+        // The one after loads too once the next has.
+        if (next in 0 until t.windowCount) fresh(t.getNextWindowIndex(next, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled))
         fresh(player.previousMediaItemIndex)
     }
 

@@ -26,8 +26,36 @@ void followAccount() {
   if (_account != null) lists.load();
 }
 
+DateTime _looked = DateTime(0);
+
+@visibleForTesting
+void forgetLook() => _looked = DateTime(0);
+
+int _changing = 0;
+
+/// Asks what changed of the listener's playlists on other devices, not more
+/// often than every 15 seconds, nor while a change made here is on its way.
+///
+/// Coming [back] to the screen, it asks for albums and artists as well.
+Future<void> sync({bool back = false}) async {
+  if (session.uid == null || _changing > 0 || DateTime.now().difference(_looked).inSeconds < 15) return;
+  _looked = DateTime.now();
+  final heart = _heart();
+  if (back && albums.data != null) albums.load();
+  if (back && artists.data != null) artists.load();
+  await lists.load();
+  if (_heart() != heart) await session.refreshLiked();
+}
+
+/// How the liked songs stand, as their playlist tells.
+(int, int)? _heart() {
+  final p = lists.data?.where((p) => p.liked).firstOrNull;
+  return p == null ? null : (p.count, p.updated);
+}
+
 /// Does what changes something on NetEase, and says how it went.
 Future<bool> act(Future<void> Function() change, String done) async {
+  _changing++;
   try {
     await change();
     say(done);
@@ -35,6 +63,9 @@ Future<bool> act(Future<void> Function() change, String done) async {
   } on KernelError catch (e) {
     say(e.message);
     return false;
+  } finally {
+    _changing--;
+    _looked = DateTime.now();
   }
 }
 
@@ -287,6 +318,47 @@ class _PlaylistPageState extends State<PlaylistPage> {
     return tracksOf(got['tracks']);
   })..load();
 
+  /// How the listener's lists have it, once they do.
+  Playlist? _listed;
+
+  @override
+  void initState() {
+    super.initState();
+    lists.addListener(_follow);
+    _follow();
+  }
+
+  @override
+  void dispose() {
+    lists.removeListener(_follow);
+    super.dispose();
+  }
+
+  /// Follows what other devices do to it: new songs show, and a playlist
+  /// deleted is left.
+  void _follow() {
+    final all = lists.data, was = _listed;
+    if (all == null) return;
+    final now = all.where((x) => x.id == p.id).firstOrNull;
+    _listed = now;
+    if (was == null) {
+      if (now != null && !p.mine && _saved == false) setState(() => _saved = true);
+      return;
+    }
+    if (now == null) {
+      if (!p.mine) setState(() => _saved = false);
+      if (p.mine && !_deleting) {
+        final here = ModalRoute.of(context);
+        if (here != null && here.isActive) Navigator.of(context).removeRoute(here);
+        say('这个歌单已在其他设备上删除');
+      }
+      return;
+    }
+    if (now.count != was.count || now.updated != was.updated || now.name != was.name) songs.load();
+  }
+
+  bool _deleting = false;
+
   Future<void> _save(bool on) async {
     if (await act(() => kernel('savePlaylist', {'id': p.id, 'on': on}), on ? '已收藏歌单' : '已取消收藏')) {
       if (mounted) setState(() => _saved = on);
@@ -333,9 +405,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   Future<void> _delete() async {
     if (!await sure(root.currentContext!, '删除「${p.name}」？', '歌单会从你的网易云账号里删掉，不能恢复；里面的歌不受影响。', '删除歌单')) return;
+    _deleting = true;
     if (await act(() => kernel('dropPlaylist', {'id': p.id}), '歌单已删除')) {
       lists.load();
       if (mounted) Navigator.pop(context);
+    } else {
+      _deleting = false;
     }
   }
 

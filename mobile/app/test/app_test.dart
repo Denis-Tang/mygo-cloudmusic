@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mygomusic/api.dart';
 import 'package:mygomusic/cover.dart';
+import 'package:mygomusic/library.dart';
 import 'package:mygomusic/main.dart';
 import 'package:mygomusic/now_playing.dart';
 
@@ -15,6 +16,9 @@ final asked = <(String, Map<String, dynamic>)>[];
 
 Map<String, dynamic> song(int i) => {'id': i, 'name': '歌$i', 'artist': '歌手$i', 'album': '', 'cover': '', 'duration': 200000, 'playable': true};
 
+/// What another device made of the listener's own playlist.
+Map<String, dynamic>? elsewhere;
+
 /// A phone or tablet whose kernel gives forty songs a list and no covers.
 /// Signed in, the listener has liked songs, a playlist and a saved one.
 Future<void> start(WidgetTester t, Size size, {bool signedIn = false}) async {
@@ -24,6 +28,7 @@ Future<void> start(WidgetTester t, Size size, {bool signedIn = false}) async {
   addTearDown(t.view.reset);
   calls.clear();
   asked.clear();
+  elsewhere = null;
   final m = t.binding.defaultBinaryMessenger;
   m.setMockMethodCallHandler(const MethodChannel('mygo/kernel'), (c) async {
     asked.add((c.method, jsonDecode(c.arguments)));
@@ -33,7 +38,7 @@ Future<void> start(WidgetTester t, Size size, {bool signedIn = false}) async {
       'account' when signedIn => {'userId': 7, 'nickname': '听众', 'avatarUrl': ''},
       'mine' => [
         {'id': 1, 'name': '听众喜欢的音乐', 'liked': true, 'creatorId': 7, 'trackCount': 3},
-        {'id': 2, 'name': '自己的', 'creatorId': 7, 'trackCount': 2},
+        elsewhere ?? {'id': 2, 'name': '自己的', 'creatorId': 7, 'trackCount': 2},
         {'id': 3, 'name': '别人的', 'creatorId': 8, 'creator': '某人', 'saved': true},
       ],
       'playlist' => {
@@ -294,6 +299,39 @@ void main() {
     expect(asked.where((a) => a.$1 == 'takeSongAway').single.$2, {'id': 2, 'song': 1});
     expect(label('歌1，歌手1'), findsNothing);
     expect(label('歌2，歌手2'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+  });
+
+  // A playlist deleted on another device is gone as the app comes back to the
+  // screen, and its page is left; one with a new song shows it.
+  testWidgets('changes on other devices show', (t) async {
+    await start(t, const Size(390, 844), signedIn: true);
+    void come() {
+      forgetLook();
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    await t.tap(label('我的'));
+    await t.pumpAndSettle();
+    await t.tap(label('自己的，2 首'));
+    await t.pumpAndSettle();
+    int loads() => asked.where((a) => a.$1 == 'playlist').length;
+    final before = loads();
+    come();
+    await t.pumpAndSettle();
+    expect(loads(), before);
+    elsewhere = {'id': 2, 'name': '自己的', 'creatorId': 7, 'trackCount': 3};
+    come();
+    await t.pumpAndSettle();
+    expect(loads(), before + 1);
+    expect(find.byType(PlaylistPage), findsOneWidget);
+    elsewhere = {'id': 4, 'name': '电脑上建的', 'creatorId': 7, 'trackCount': 0};
+    come();
+    await t.pumpAndSettle();
+    expect(find.byType(PlaylistPage), findsNothing);
+    expect(label('自己的，3 首'), findsNothing);
+    expect(label('电脑上建的，0 首'), findsOneWidget);
     await t.pump(const Duration(seconds: 2));
   });
 

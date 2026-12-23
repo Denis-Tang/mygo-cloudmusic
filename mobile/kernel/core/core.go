@@ -205,10 +205,11 @@ type Playlist struct {
 	Saved      bool   `json:"saved"`
 	Creator    string `json:"creator"`
 	CreatorID  int64  `json:"creatorId"`
+	Updated    int64  `json:"updated"` // when its songs last changed
 }
 
 func card(p *netease.Playlist, saved bool) Playlist {
-	return Playlist{p.ID, p.Name, secure(p.Cover()), p.TrackCount, p.SpecialType == 5, saved, p.Creator.Nickname, p.Creator.UserID}
+	return Playlist{p.ID, p.Name, secure(p.Cover()), p.TrackCount, p.SpecialType == 5, saved, p.Creator.Nickname, p.Creator.UserID, p.TrackUpdateTime}
 }
 
 func playlists(in []netease.Playlist, err error) (any, error) {

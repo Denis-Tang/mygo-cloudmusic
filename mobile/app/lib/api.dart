@@ -80,10 +80,14 @@ class Playlist {
       liked = j['liked'] ?? false,
       saved = j['saved'] ?? false,
       creator = j['creator'] ?? '',
-      creatorId = j['creatorId'] ?? 0;
+      creatorId = j['creatorId'] ?? 0,
+      updated = j['updated'] ?? 0;
   final int id;
   final String name, cover, creator;
   final int count, creatorId;
+
+  /// When its songs last changed, as NetEase counts time.
+  final int updated;
   final bool liked, saved;
 
   bool get mine => creatorId != 0 && creatorId == session.uid;
@@ -142,10 +146,7 @@ class Session extends ChangeNotifier {
         uid = me['userId'];
         nickname = me['nickname'] ?? '';
         avatar = (me['avatarUrl'] ?? '').replaceFirst('http://', 'https://');
-        final ids = await kernel('liked', {'id': uid});
-        liked
-          ..clear()
-          ..addAll([for (final id in ids ?? const []) id as int]);
+        await _loadLiked();
       }
     } on KernelError {
       // Offline: what is cached still plays, and pages say what failed.
@@ -154,7 +155,32 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _loadLiked() async {
+    final hearts = _hearts;
+    final ids = await kernel('liked', {'id': uid});
+    // One given meanwhile is newer than the answer.
+    if (hearts != _hearts) return;
+    liked
+      ..clear()
+      ..addAll([for (final id in ids ?? const []) id as int]);
+  }
+
+  /// Hearts given on another device.
+  Future<void> refreshLiked() async {
+    if (uid == null || _liking > 0) return;
+    try {
+      await _loadLiked();
+      notifyListeners();
+    } on KernelError {
+      // Those known stand.
+    }
+  }
+
+  int _liking = 0, _hearts = 0;
+
   Future<void> like(int id, bool on) async {
+    _liking++;
+    _hearts++;
     on ? liked.add(id) : liked.remove(id);
     notifyListeners();
     try {
@@ -163,6 +189,8 @@ class Session extends ChangeNotifier {
       on ? liked.remove(id) : liked.add(id);
       notifyListeners();
       rethrow;
+    } finally {
+      _liking--;
     }
   }
 

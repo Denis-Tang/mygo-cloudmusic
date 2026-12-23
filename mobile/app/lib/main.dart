@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -91,7 +92,7 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> with TickerProviderStateMixin {
+class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBindingObserver {
   final _nav = [for (final _ in _tabs) GlobalKey<NavigatorState>()];
   final _coverKey = GlobalKey(), _stage = GlobalKey();
   late final _open = AnimationController.unbounded(vsync: this, value: 0);
@@ -112,6 +113,8 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     session.addListener(followAccount);
+    WidgetsBinding.instance.addObserver(this);
+    _watch();
     goTo = (page) {
       if (_wantOpen) _setOpen(false);
       _nav[_tab].currentState?.push(CupertinoPageRoute(builder: (_) => page));
@@ -121,9 +124,29 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
   @override
   void dispose() {
     session.removeListener(followAccount);
+    WidgetsBinding.instance.removeObserver(this);
+    _again?.cancel();
     _open.dispose();
     _fold.dispose();
     super.dispose();
+  }
+
+  Timer? _again;
+
+  /// On screen, looks now and then for what other devices changed.
+  void _watch() {
+    _again?.cancel();
+    _again = Timer.periodic(const Duration(minutes: 2), (_) => sync());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      sync(back: true);
+      _watch();
+    } else if (state == AppLifecycleState.paused) {
+      _again?.cancel();
+    }
   }
 
   void _setOpen(bool on, [double velocity = 0]) {
@@ -167,6 +190,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
 
   void _select(int i) {
     _setFold(_low);
+    if (i == 1) sync();
     if (i == _tab) return _nav[i].currentState?.popUntil((r) => r.isFirst);
     setState(() {
       _tab = i;
