@@ -666,7 +666,9 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 				if iconButton(c.Key("np-info-toggle"), iconDown, 18, fgSoft, "收起正在播放").Clicked() {
 					a.nowPlaying = false
 				}
-				a.likeButton(c.Key("like"), tr, 20, fgSoft)
+				if tr.ID > 0 || tr.ProgramID != 0 {
+					a.likeButton(c.Key("like"), tr, 20, fgSoft)
+				}
 				qualityBadge(c, pl.Stream(), badge)
 			})
 			// The playing and the going, in the middle, where they stay
@@ -682,8 +684,12 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 					if a.captionsShown() {
 						a.paneButton(c, paneCaptions, iconCaptions, "字幕", true, fg, fgSoft)
 					}
-				} else {
+				} else if tr.ID > 0 {
 					a.collectButton(c, tr, fgSoft)
+				} else if tr.ID < 0 {
+					if iconButton(c.Key("collect"), iconCollect, 20, fgSoft, "添加到歌单").Clicked() {
+						a.plAdding = playlistAdding{open: true, track: *tr}
+					}
 				}
 				a.drawerButton(c, fg, fgSoft)
 				a.volumeButton(c.Key("volume"), fgSoft)

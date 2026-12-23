@@ -41,6 +41,9 @@ func (a *app) loadLiked(uid int64) {
 // and then with NetEase, which may refuse: the heart goes back then. Signed
 // out, it asks the listener to sign in.
 func (a *app) toggleLike(tr *netease.Track) {
+	if tr == nil || (tr.ID <= 0 && tr.ProgramID == 0) {
+		return
+	}
 	if a.profile == nil {
 		a.showMain()
 		a.openLogin()
@@ -107,7 +110,7 @@ func (a *app) isLiked(tr *netease.Track) bool {
 // keyboard (⌘D), which shows no heart: a toast says which it did.
 func (a *app) likeCurrent() {
 	tr := a.pl.Current()
-	if tr == nil {
+	if tr == nil || (tr.ID <= 0 && tr.ProgramID == 0) {
 		return
 	}
 	a.toggleLike(tr)

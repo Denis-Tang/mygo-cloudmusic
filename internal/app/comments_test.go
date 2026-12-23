@@ -165,3 +165,28 @@ func TestCommentsWaitForScrollToLoadMore(t *testing.T) {
 		t.Errorf("scrolled to end fetched offset %d, want %d", off, len(latest))
 	}
 }
+
+// Opening Now Playing on a local or Bilibili track (negative ID) skips NetEase
+// comment fetches instead of requesting fake negative song threads.
+func TestLocalTrackSkipsNetEaseComments(t *testing.T) {
+	called := false
+	threadComments = func(thread string, offset, limit int) (*netease.Comments, error) {
+		called = true
+		return &netease.Comments{}, nil
+	}
+	defer func() { threadComments = netease.ThreadComments }()
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]netease.Track{{ID: -42, Name: "本地歌曲", Duration: 180000}})
+	a.nowPlaying = true
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if called {
+		t.Fatal("local track triggered NetEase threadComments request")
+	}
+	if !a.comments.loaded {
+		t.Fatal("local track comments state should be marked loaded")
+	}
+}
+
