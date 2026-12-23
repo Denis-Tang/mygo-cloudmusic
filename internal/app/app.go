@@ -90,6 +90,7 @@ type app struct {
 	biliHits     []bilibili.Video
 	biliFilter   int64 // the uploader whose playlists the page lists
 	biliBuilding map[string]bool
+	biliSlicing  map[int64]bool
 	biliVideos   map[int64]bilibili.Video
 	biliRemotes  map[int64]player.Remote
 	// biliLocals are the video's stretches kept on this machine, which play

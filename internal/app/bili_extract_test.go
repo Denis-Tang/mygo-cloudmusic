@@ -194,3 +194,30 @@ func TestAISong(t *testing.T) {
 		}
 	}
 }
+
+// Songs extracted from book quotes have no timestamps (StartMs == -1), so
+// unmatched ones keep the whole video instead of fabricating [0, Duration] slices.
+func TestExtractQuotesDoNotFabricateZeroSlices(t *testing.T) {
+	v := bilibili.Video{
+		Bvid:     "BV1quotes123",
+		Aid:      88,
+		Title:    "精选",
+		Desc:     "收录《晴天》和《不存在的曲子》",
+		Duration: 300 * 1000000000,
+	}
+	cands := biliExtract(v, "", nil)
+	if len(cands) != 2 {
+		t.Fatalf("cands = %+v, want 2", cands)
+	}
+	for _, c := range cands {
+		if c.StartMs != -1 {
+			t.Fatalf("quote cand %q has StartMs=%d, want -1", c.Raw, c.StartMs)
+		}
+	}
+	a := newTestApp()
+	pl := a.makeBiliPlaylist(v, cands, false)
+	if pl.Mode == "slices" {
+		t.Fatalf("untimed quote candidates triggered slice mode: %+v", pl)
+	}
+}
+
