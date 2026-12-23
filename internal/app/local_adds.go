@@ -75,7 +75,7 @@ func (a *app) saveLocalAdds() {
 		diag.Errorf("local adds: %v", err)
 		return
 	}
-	if err := writeFileAtomic(path, b, 0o600); err != nil {
+	if err := os.WriteFile(path, b, 0o600); err != nil {
 		diag.Errorf("local adds: %v", err)
 	}
 }

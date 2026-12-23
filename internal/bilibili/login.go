@@ -141,7 +141,7 @@ func passportCall(ctx context.Context, apiPath string, query url.Values) ([]byte
 }
 
 // sessionFrom is the cookie a signed-in account needs, from the headers
-// the site set, backfilled from the callback address it answered with.
+// the site set, or from the address it answered with.
 func sessionFrom(h http.Header, u string) string {
 	want := []string{"SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"}
 	seen := map[string]bool{}
@@ -156,29 +156,18 @@ func sessionFrom(h http.Header, u string) string {
 			continue
 		}
 		v, _, _ = strings.Cut(v, ";")
-		v = strings.TrimSpace(v)
-		if v == "" {
-			continue
-		}
 		parts = append(parts, k+"="+v)
 		seen[k] = true
 	}
-	if u != "" {
+	if len(parts) == 0 && u != "" {
 		if pu, err := url.Parse(u); err == nil {
 			q := pu.Query()
 			for _, k := range want {
-				if seen[k] {
-					continue
-				}
-				if v := strings.TrimSpace(q.Get(k)); v != "" {
+				if v := q.Get(k); v != "" {
 					parts = append(parts, k+"="+v)
-					seen[k] = true
 				}
 			}
 		}
-	}
-	if !seen["SESSDATA"] {
-		return ""
 	}
 	return strings.Join(parts, "; ")
 }
@@ -199,41 +188,12 @@ type Account struct {
 	Face string
 }
 
-// Nav returns the account the active session belongs to.
+// Nav returns the account the session belongs to.
 func Nav(ctx context.Context) (Account, error) {
-	return NavWithCookie(ctx, SessionCookie())
-}
-
-// NavWithCookie returns the account that cookie belongs to without mutating
-// global session state.
-func NavWithCookie(ctx context.Context, cookie string) (Account, error) {
-	if cookie == "" {
+	if SessionCookie() == "" {
 		return Account{}, errors.New("还没有登录 B 站")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiBase+"/x/web-interface/nav", nil)
-	if err != nil {
-		return Account{}, err
-	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Referer", wwwBase+"/")
-	req.Header.Set("Cookie", cookie)
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return Account{}, err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		return Account{}, err
-	}
-	var reply apiError
-	if err := json.Unmarshal(body, &reply); err != nil {
-		return Account{}, fmt.Errorf("B 站接口异常（HTTP %d）", res.StatusCode)
-	}
-	if reply.Code != 0 && reply.Code != 200 {
-		return Account{}, &reply
-	}
-	var out struct {
+	var res struct {
 		Data struct {
 			IsLogin bool   `json:"isLogin"`
 			Mid     int64  `json:"mid"`
@@ -241,13 +201,13 @@ func NavWithCookie(ctx context.Context, cookie string) (Account, error) {
 			Face    string `json:"face"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &out); err != nil {
+	if err := api(ctx, "/x/web-interface/nav", nil, &res); err != nil {
 		return Account{}, err
 	}
-	if !out.Data.IsLogin {
+	if !res.Data.IsLogin {
 		return Account{}, errors.New("B 站登录已失效，请重新扫码")
 	}
-	return Account{Mid: out.Data.Mid, Name: out.Data.Name, Face: picURL(out.Data.Face)}, nil
+	return Account{Mid: res.Data.Mid, Name: res.Data.Name, Face: picURL(res.Data.Face)}, nil
 }
 
 // A FavFolder is one of the account's collections of videos.

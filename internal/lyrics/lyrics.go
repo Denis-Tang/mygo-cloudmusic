@@ -64,7 +64,7 @@ func parseLRC(lrc string) []Line {
 
 var (
 	yrcLine = regexp.MustCompile(`^\[(\d+),(\d+)\]`)
-	yrcTag  = regexp.MustCompile(`\((\d+),(\d+),\d+\)`)
+	yrcWord = regexp.MustCompile(`\((\d+),(\d+),\d+\)([^(]*)`)
 )
 
 // parseYRC reads NetEase's word-timed lyrics: a line is
@@ -77,22 +77,15 @@ func parseYRC(yrc string) []Line {
 	}
 	var out []Line
 	for _, raw := range strings.Split(yrc, "\n") {
-		raw = strings.TrimRight(raw, "\r")
 		m := yrcLine.FindStringSubmatch(raw)
 		if m == nil {
 			continue
 		}
 		l := Line{At: ms(m[1]), Timed: true}
 		l.End = l.At + ms(m[2])
-		body := raw[len(m[0]):]
-		tags := yrcTag.FindAllStringSubmatchIndex(body, -1)
-		for i, tag := range tags {
-			textEnd := len(body)
-			if i+1 < len(tags) {
-				textEnd = tags[i+1][0]
-			}
-			start := ms(body[tag[2]:tag[3]])
-			word := Word{Text: body[tag[1]:textEnd], Start: start, End: start + ms(body[tag[4]:tag[5]])}
+		for _, w := range yrcWord.FindAllStringSubmatch(raw[len(m[0]):], -1) {
+			start := ms(w[1])
+			word := Word{Text: w[3], Start: start, End: start + ms(w[2])}
 			if strings.TrimSpace(word.Text) == "" {
 				// A space between words: it belongs to the word before.
 				if n := len(l.Words); n > 0 {

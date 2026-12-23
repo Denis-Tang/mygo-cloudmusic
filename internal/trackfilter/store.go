@@ -59,12 +59,12 @@ func (s *Store) AlbumTime(id int64) (int64, bool) {
 	s.loadFiles()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	t, ok := s.albums.values[id]
-	return t, ok && t != 0
+	t := s.albums.values[id]
+	return t, t > 0
 }
 
 func (s *Store) SetAlbumTime(id, t int64) {
-	if t == 0 {
+	if t <= 0 {
 		return
 	}
 	s.loadFiles()
@@ -146,12 +146,10 @@ func saveMap[V comparable](s *Store, name string, m *diskMap[V]) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
-	part := path + ".part"
-	if err := os.WriteFile(part, b, 0o600); err != nil {
+	if err := os.WriteFile(path+".part", b, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(part, path); err != nil {
-		_ = os.Remove(part)
+	if err := os.Rename(path+".part", path); err != nil {
 		return err
 	}
 

@@ -66,8 +66,8 @@ func (a *app) boot() {
 // signedIn shows what is personal to prof, or to nobody.
 func (a *app) signedIn(prof *netease.Profile) {
 	a.profile = prof
-	a.accountReady = true
 	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
+	a.likedPrograms, a.askedPrograms = nil, nil
 	a.syncTaskbar()
 	// Playback picks up where it was left, once the session that lets
 	// the listener play their songs is back.
@@ -77,7 +77,8 @@ func (a *app) signedIn(prof *netease.Profile) {
 	// again.
 	a.playlists = map[int64]*netease.Playlist{}
 	a.plErr = map[int64]string{}
-	a.artists, a.albums, a.users = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}
+	a.artists, a.albums, a.users, a.podcasts = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}, map[int64]*podcastData{}
+	a.podcastTab = &podcastTab{}
 	a.searches = map[route]*searchData{}
 	a.load(a.route)
 	a.loadHome()
@@ -88,13 +89,11 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.loadMine(prof.UserID)
 }
 
-var qrKey = netease.QRKey
-
 func (a *app) openLogin() {
 	a.login = loginState{open: true, gen: a.login.gen + 1}
 	gen := a.login.gen
 	go func() {
-		key, err := qrKey()
+		key, err := netease.QRKey()
 		var code *qr.Code
 		if err == nil {
 			code, err = qr.Encode(netease.LoginURL(key), qr.M)

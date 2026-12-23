@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -137,88 +136,5 @@ func TestArtCacheKeepsCoversWhileIdle(t *testing.T) {
 	now = now.Add(10 * time.Minute)
 	if c.get("shown", false) == nil {
 		t.Error("dropped the covers showing after 10 minutes idle")
-	}
-}
-
-// The O(n²) sliding-window boxBlur must match naive clamped-edge convolution
-// so stageBlur and blurImage stay visually identical while running much faster.
-func TestBoxBlurSlidingWindowMatchesReference(t *testing.T) {
-	const n, r = 32, 7
-	got := make([][3]float64, n*n)
-	ref := make([][3]float64, n*n)
-	for y := range n {
-		for x := range n {
-			v := [3]float64{float64((x*13+y*7)%256), float64((x*5+y*19)%256), float64((x*23+y*3)%256)}
-			got[y*n+x] = v
-			ref[y*n+x] = v
-		}
-	}
-	tmp := make([][3]float64, n*n)
-	boxBlur(got, tmp, n, r)
-
-	at := func(i int) int { return max(0, min(n-1, i)) }
-	d := float64(2*r + 1)
-	tmpRef := make([][3]float64, n*n)
-	for y := range n {
-		for x := range n {
-			var s [3]float64
-			for k := -r; k <= r; k++ {
-				p := ref[y*n+at(x+k)]
-				s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
-			}
-			tmpRef[y*n+x] = [3]float64{s[0] / d, s[1] / d, s[2] / d}
-		}
-	}
-	for y := range n {
-		for x := range n {
-			var s [3]float64
-			for k := -r; k <= r; k++ {
-				p := tmpRef[at(y+k)*n+x]
-				s[0], s[1], s[2] = s[0]+p[0], s[1]+p[1], s[2]+p[2]
-			}
-			ref[y*n+x] = [3]float64{s[0] / d, s[1] / d, s[2] / d}
-		}
-	}
-	for i := range got {
-		for ch := range 3 {
-			if diff := math.Abs(got[i][ch] - ref[i][ch]); diff > 1e-9 {
-				t.Fatalf("pixel %d channel %d: got %v, ref %v (diff %v)", i, ch, got[i][ch], ref[i][ch], diff)
-			}
-		}
-	}
-}
-
-// Rapid browsing within artKeep still bounds both #backdrop entries and total
-// cached covers by evicting the least recently used entries.
-func TestArtCacheEvictsOverflowLRU(t *testing.T) {
-	base := time.Unix(1e9, 0)
-	c := newArtCache(func(func()) {})
-	for i := range artMaxBackdrop + 8 {
-		key := "bg-" + strconv.Itoa(i) + "#backdrop"
-		c.art[key] = &artwork{used: base.Add(time.Duration(i) * time.Second)}
-		c.evictOverflow(key)
-	}
-	if len(c.art) != artMaxBackdrop {
-		t.Fatalf("backdrop entries = %d, want %d", len(c.art), artMaxBackdrop)
-	}
-	if _, ok := c.art["bg-0#backdrop"]; ok {
-		t.Fatal("oldest backdrop entry was not evicted")
-	}
-	newestBG := "bg-" + strconv.Itoa(artMaxBackdrop+7) + "#backdrop"
-	if _, ok := c.art[newestBG]; !ok {
-		t.Fatal("newest backdrop entry was evicted")
-	}
-
-	for i := range artMaxEntries + 20 {
-		key := "cover-" + strconv.Itoa(i)
-		c.art[key] = &artwork{used: base.Add(time.Duration(100+i) * time.Second)}
-		c.evictOverflow(key)
-	}
-	if len(c.art) != artMaxEntries {
-		t.Fatalf("total artCache entries = %d, want %d", len(c.art), artMaxEntries)
-	}
-	newest := "cover-" + strconv.Itoa(artMaxEntries+19)
-	if _, ok := c.art[newest]; !ok {
-		t.Fatal("newest cover entry was evicted")
 	}
 }

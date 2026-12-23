@@ -255,7 +255,7 @@ func (a *app) playlistCard(c *ui.Context, pl *netease.Playlist) {
 	}
 }
 
-// coverCard is a playlist's card: its cover, with how many
+// coverCard is a playlist's card, or a podcast's: its cover, with how many
 // times it was played on it, over its name and a line under that. The
 // button on the cover calls play; it reports whether the rest was clicked.
 func (a *app) coverCard(c *ui.Context, name, cover string, playCount float64, sub string, play func()) bool {
@@ -320,7 +320,8 @@ func (a *app) coverFill(c *ui.Context, url string, px int, radius float32) {
 	box.Children(func() { artImage(c, bmp, radius, in) })
 }
 
-// coverPlayButton plays a playlist from its card, without opening it.
+// coverPlayButton plays a playlist or a podcast from its card, without
+// opening it.
 func (a *app) coverPlayButton(c *ui.Context, shown bool, play func()) {
 	b := ui.ButtonBase(c.Key("play")).Absolute().Bottom(10).Right(10).Size(38, 38).Radius(radiusPill).Center().
 		Background(a.pal.accent).TextColor(ui.RGB(255, 255, 255)).Label("播放").FocusRing(false).
@@ -472,15 +473,13 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 	// An album's page has no column of the album its songs are on.
 	wide := w-a.sidebarWidth() > 820 && a.route.page != pageAlbum
 	top, bottom := a.insets(c)
-	// Rows out of view are not built, their marks with them: only mark the
-	// header as scrolled past when the list built rows and omitted row 0,
-	// avoiding a first-frame flash before startMark has measured bounds.
-	builtAny, seenStart := false, false
+	// Rows out of view are not built, their marks with them: a list
+	// scrolled away from its start or end has content under the bars.
+	a.underTop = true
+	a.scrollY = 260
 	rows := len(tracks) + 1 + len(footer)
 	ui.List(c.Key(keyOf(a.route)), &a.trackList, rows, func(i int) {
-		builtAny = true
 		if i == 0 {
-			seenStart = true
 			ui.Column(c).PaddingX(12).Children(func() {
 				a.startMark(c)
 				header(c)
@@ -493,10 +492,6 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 		}
 		a.trackRow(c, tracks, i-1, covers, wide, pid, cur)
 	}).Grow(1).Padding(top+pageGap, a.pagePadX(c)-12, bottom+32, a.pagePadX(c)-12).ScrollbarInsets(top, 0, bottom, 0)
-	if builtAny && !seenStart {
-		a.underTop = true
-		a.scrollY = 260
-	}
 }
 
 // trackRow renders a single track entry for both virtualized track lists and

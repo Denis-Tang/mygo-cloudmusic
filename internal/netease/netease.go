@@ -45,6 +45,11 @@ type Track struct {
 	Reason string `json:"reason"`
 	// Privilege is what the listener may do with the track, if known.
 	Privilege *Privilege `json:"privilege"`
+	// A podcast's episode plays as a track of its audio, ID, with the
+	// episode's ProgramID, the PodcastID it is in, and what it is about.
+	ProgramID   int64  `json:"programId,omitempty"`
+	PodcastID   int64  `json:"podcastId,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // Privilege is what NetEase lets the listener signed in, or nobody, do
@@ -81,6 +86,11 @@ func (t *Track) ArtistNames() string {
 // privilege says, or else as its fee does for anyone, VIP songs (1) and
 // paid albums (4) giving only a preview.
 func (t *Track) Playable() bool {
+	if t.ProgramID > 0 {
+		// An episode's audio has no privilege: whether it streams, as a
+		// paid one bought, is up to its stream.
+		return true
+	}
 	if t.Privilege != nil {
 		return t.Privilege.St >= 0 && t.Privilege.Pl > 0
 	}
@@ -91,11 +101,18 @@ func (t *Track) Length() time.Duration { return time.Duration(t.Duration) * time
 
 // URL is the track's page on the NetEase website.
 func (t *Track) URL() string {
+	if t.ProgramID > 0 {
+		return apiBase + "/program?id=" + strconv.FormatInt(t.ProgramID, 10)
+	}
 	return apiBase + "/song?id=" + strconv.FormatInt(t.ID, 10)
 }
 
-// Thread names the track's comments thread.
+// Thread names the track's comments, and what NetEase likes it by, for an
+// episode: the episode's, not its audio's.
 func (t *Track) Thread() string {
+	if t.ProgramID > 0 {
+		return programThread(t.ProgramID)
+	}
 	return "R_SO_4_" + strconv.FormatInt(t.ID, 10)
 }
 
@@ -468,7 +485,6 @@ func SongURL(id int64, level string) (*Stream, error) {
 	}
 	d := res.Data[0]
 	if d.Code != 0 && d.Code != 200 && d.Code != -110 && d.Code != 404 {
-		calls.refuse(d.Code)
 		return nil, &apiError{Code: d.Code, Message: d.Message}
 	}
 	trial := len(d.FreeTrialInfo) > 0 && string(d.FreeTrialInfo) != "null"

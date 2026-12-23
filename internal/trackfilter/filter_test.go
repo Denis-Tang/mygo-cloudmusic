@@ -9,7 +9,7 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
-// Apply retries failed dates, keeps missing dates, and skips looking up local songs.
+// Apply retries failed dates, keeps missing dates, and skips looking up episodes and local songs.
 func TestApplyRetriesAlbumTimes(t *testing.T) {
 	dir := t.TempDir()
 	cutoff := time.Date(2026, 2, 27, 0, 0, 0, 0, time.UTC)
@@ -38,6 +38,7 @@ func TestApplyRetriesAlbumTimes(t *testing.T) {
 	songs := []netease.Track{
 		{ID: 1, Album: netease.Album{ID: 1}},
 		{ID: 2, Album: netease.Album{ID: 2}},
+		{ID: 3, ProgramID: 4, Album: netease.Album{ID: 3}},
 		{ID: -4, Album: netease.Album{ID: 4}},
 	}
 	kept := f.Apply(songs, Options{ByDate: true})

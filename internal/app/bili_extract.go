@@ -203,7 +203,7 @@ func biliFromQuotes(text string) []biliCand {
 	var out []biliCand
 	for _, m := range biliQuoteRe.FindAllStringSubmatch(text, -1) {
 		if name := biliClean(m[1]); name != "" && !biliSectionRe.MatchString(name) {
-			out = append(out, biliCand{Raw: name, StartMs: -1})
+			out = append(out, biliCand{Raw: name})
 		}
 	}
 	return out

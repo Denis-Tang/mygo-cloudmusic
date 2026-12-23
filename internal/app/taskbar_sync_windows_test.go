@@ -453,35 +453,3 @@ func TestTaskbarDropsStalePlaybackArtwork(t *testing.T) {
 		})
 	}
 }
-
-// Clearing the taskbar toolbar hides existing buttons with ThumbBarUpdateButtons
-// instead of calling ThumbBarAddButtons again, which Windows only allows once per HWND.
-func TestTaskbarClearHidesButtonsWithoutReAdding(t *testing.T) {
-	g := newTaskbarSyncGate(t)
-	tracks := taskbarTestTracks(t)
-	var seen []struct {
-		added bool
-		flags uint32
-	}
-	origSubmit := taskbarSubmitButtons
-	taskbarSubmitButtons = func(list, target uintptr, added bool, buttons []taskbarButton) bool {
-		seen = append(seen, struct {
-			added bool
-			flags uint32
-		}{added: added, flags: buttons[0].Flags})
-		return origSubmit(list, target, added, buttons)
-	}
-	g.a.pl.PlayQueue(tracks, 0)
-	g.complete()
-	g.a.pl.Cue(nil)
-	if !g.a.taskbar.added {
-		t.Fatal("clear() reset taskbar.added; next track would illegally call ThumbBarAddButtons twice")
-	}
-	if len(seen) < 2 {
-		t.Fatalf("expected add + hide updates, got %+v", seen)
-	}
-	last := seen[len(seen)-1]
-	if !last.added || last.flags != thbfHidden {
-		t.Fatalf("clear() submitted added=%v flags=%#x, want added=true flags=%#x", last.added, last.flags, thbfHidden)
-	}
-}

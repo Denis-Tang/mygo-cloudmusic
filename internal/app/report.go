@@ -86,12 +86,9 @@ func (a *app) openAnnualReport() {
 	if camp == nil {
 		return
 	}
-	// Flush any completed/paused qualified play so the report includes what the
-	// listener just listened to, without splitting an actively playing song
-	// (whose 2s heartbeat would otherwise restart a second pass for the same play).
-	if !a.activelyPlaying() {
-		a.flushHistory()
-	}
+	// Flush any in-progress qualified play so the report includes what the
+	// listener just finished listening to.
+	a.flushHistory()
 	a.settingsOpen = false
 	a.appearanceOpen = false
 	a.nowPlaying = false
@@ -99,8 +96,6 @@ func (a *app) openAnnualReport() {
 	a.reportSlide = 0
 	a.reportErr = ""
 	a.reportLoading = true
-	a.reportGen++
-	gen := a.reportGen
 
 	st := a.playHistory
 	c := *camp
@@ -113,9 +108,6 @@ func (a *app) openAnnualReport() {
 		}
 		if err != nil {
 			a.post(func() {
-				if a.reportGen != gen {
-					return
-				}
 				a.reportLoading = false
 				a.reportErr = "读取本机听歌记录失败"
 			})
@@ -123,9 +115,6 @@ func (a *app) openAnnualReport() {
 		}
 		built := report.Build(c, evs, loc)
 		a.post(func() {
-			if a.reportGen != gen {
-				return
-			}
 			a.reportLoading = false
 			a.reportData = &built
 			a.reportSlide = 0
@@ -136,8 +125,6 @@ func (a *app) openAnnualReport() {
 }
 
 func (a *app) closeAnnualReport() {
-	a.reportGen++
-	a.reportLoading = false
 	a.reportOpen = false
 	a.redraw()
 }
@@ -189,6 +176,7 @@ func (a *app) playReportTrack(tr report.TrackRank) {
 		}
 		track := netease.Track{
 			ID:        tr.TrackID,
+			ProgramID: tr.ProgramID,
 			Name:      tr.Name,
 			Artists:   artists,
 			Album:     netease.Album{Name: tr.Album, PicURL: tr.Cover},
@@ -197,19 +185,9 @@ func (a *app) playReportTrack(tr report.TrackRank) {
 		a.pl.PlayQueue([]netease.Track{track}, 0)
 		a.toast = "正在播放《" + tr.Name + "》"
 	case history.SourceLocal:
-		// First pass: exact metadata key match so same-titled songs don't collide.
 		for i := range a.locals {
 			cand := a.locals[i]
-			if history.LocalTrackKey(cand.Name, cand.ArtistNames(), cand.Duration) == tr.TrackKey {
-				a.pl.PlayQueue([]netease.Track{cand}, 0)
-				a.toast = "正在播放本地歌曲《" + cand.Name + "》"
-				return
-			}
-		}
-		// Second pass: fall back to title match if tags/duration were edited later.
-		for i := range a.locals {
-			cand := a.locals[i]
-			if cand.Name == tr.Name {
+			if history.LocalTrackKey(cand.Name, cand.ArtistNames(), cand.Duration) == tr.TrackKey || cand.Name == tr.Name {
 				a.pl.PlayQueue([]netease.Track{cand}, 0)
 				a.toast = "正在播放本地歌曲《" + cand.Name + "》"
 				return
@@ -250,14 +228,13 @@ func (a *app) createReportPlaylist() {
 		if err := addToPlaylist(pl.ID, ids...); err != nil {
 			a.post(func() {
 				a.reportSavingPL = false
-				a.insertMinePlaylist(*pl)
 				a.toast = writeFailed(err, "歌单已创建，但添加歌曲失败")
 			})
 			return
 		}
 		a.post(func() {
 			a.reportSavingPL = false
-			a.insertMinePlaylist(*pl)
+			a.mine = append([]netease.Playlist{*pl}, a.mine...)
 			a.toast = fmt.Sprintf("已创建网易云歌单《%s》", pl.Name)
 		})
 	}()

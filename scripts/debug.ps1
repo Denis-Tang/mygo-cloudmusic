@@ -2,17 +2,13 @@
 # log, and the code it exited with. Headless unless -Visible, so a test can
 # drive it on a machine nobody is looking at.
 param(
-  [string]$Exe = "build/windows-amd64/MyGo 云音乐.exe",
+  [string]$Exe = "build/release-local/windows-amd64/MyGo 云音乐.exe",
   [switch]$Visible,
   [switch]$Restart
 )
 $ErrorActionPreference = "Stop"
 $env:MYGO_CONTROL = "1"
-if ($Visible) {
-  Remove-Item Env:MYGO_HEADLESS -ErrorAction SilentlyContinue
-} else {
-  $env:MYGO_HEADLESS = "1"
-}
+if (-not $Visible) { $env:MYGO_HEADLESS = "1" }
 
 $data = Join-Path $env:APPDATA "MyGo 云音乐"
 $control = Join-Path $data "control.json"

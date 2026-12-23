@@ -252,38 +252,18 @@ func api(ctx context.Context, apiPath string, query url.Values, out any) error {
 	return json.Unmarshal(body, out)
 }
 
-// fetchBytes reads what is at u with Bilibili's Referer/UA but without
-// attaching session cookies, so SESSDATA is never sent to CDN hosts.
+// fetchBytes reads what is at u, as the site's Referer asks for it.
 func fetchBytes(ctx context.Context, u string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Referer", wwwBase+"/")
-	var res *http.Response
-	for attempt := 0; ; attempt++ {
-		res, err = httpClient.Do(req)
-		if err == nil && res.StatusCode < http.StatusInternalServerError {
-			break
-		}
-		if attempt == 1 || req.Context().Err() != nil {
-			break
-		}
-		if res != nil {
-			res.Body.Close()
-		}
-	}
+	body, status, err := request(req)
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("下载失败（HTTP %d）", res.StatusCode)
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("下载失败（HTTP %d）", status)
 	}
 	return body, nil
 }
@@ -389,7 +369,7 @@ func wbiRid(params url.Values, imgKey, subKey string) string {
 		}
 		b.WriteString(k)
 		b.WriteByte('=')
-		b.WriteString(strings.ReplaceAll(url.QueryEscape(filterWbi(params.Get(k))), "+", "%20"))
+		b.WriteString(url.QueryEscape(filterWbi(params.Get(k))))
 	}
 	sum := md5.Sum([]byte(b.String() + mixinKey(imgKey, subKey)))
 	return hex.EncodeToString(sum[:])
@@ -581,15 +561,11 @@ func Resolve(ctx context.Context, input string) (Video, error) {
 	}
 	d := res.Data
 	cid := d.CID
-	dur := d.Duration
 	if p > 0 {
 		if p > len(d.Pages) {
 			return Video{}, fmt.Errorf("该视频没有第 %d P（共 %d P）", p, len(d.Pages))
 		}
 		cid = d.Pages[p-1].CID
-		if d.Pages[p-1].Duration > 0 {
-			dur = d.Pages[p-1].Duration
-		}
 	}
 	out := Video{
 		Bvid:     d.Bvid,
@@ -599,7 +575,7 @@ func Resolve(ctx context.Context, input string) (Video, error) {
 		Up:       d.Owner.Name,
 		UpMid:    d.Owner.Mid,
 		Cover:    picURL(d.Pic),
-		Duration: time.Duration(dur) * time.Second,
+		Duration: time.Duration(d.Duration) * time.Second,
 		PubDate:  d.Pubdate,
 		Desc:     d.Desc,
 	}
@@ -634,31 +610,13 @@ func videoLink(text string) string {
 	return ""
 }
 
-// allowedShortHost restricts short-link requests and redirects to b23.tv
-// (initial or chained) and bilibili.com hosts so untrusted links cannot reach
-// arbitrary local or third-party endpoints.
-func allowedShortHost(host string, allowBilibili bool) bool {
-	h := strings.ToLower(strings.TrimSuffix(host, "."))
-	if h == "b23.tv" {
-		return true
-	}
-	return allowBilibili && (h == "bilibili.com" || strings.HasSuffix(h, ".bilibili.com"))
-}
-
 // followShortLink walks a b23.tv link to the video page it points at.
 func followShortLink(ctx context.Context, u string) (string, error) {
-	cur := strings.TrimSpace(u)
-	if !strings.Contains(cur, "://") && strings.HasPrefix(strings.ToLower(cur), "b23.tv/") {
-		cur = "https://" + cur
-	}
-	parsed, err := url.Parse(cur)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !allowedShortHost(parsed.Hostname(), false) {
-		return "", errors.New("无效的 B 站短链接")
-	}
 	client := *httpClient
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
+	cur := u
 	for range 3 {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, cur, nil)
 		if err != nil {
@@ -688,11 +646,7 @@ func followShortLink(ctx context.Context, u string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		resolved := base.ResolveReference(next)
-		if (resolved.Scheme != "http" && resolved.Scheme != "https") || !allowedShortHost(resolved.Hostname(), true) {
-			return "", errors.New("短链接跳转地址不受支持")
-		}
-		cur = resolved.String()
+		cur = base.ResolveReference(next).String()
 		if strings.Contains(cur, "/video/") {
 			return cur, nil
 		}
@@ -1036,8 +990,6 @@ func Subtitles(ctx context.Context, v Video) (string, error) {
 	}
 	if strings.HasPrefix(u, "//") {
 		u = "https:" + u
-	} else if strings.HasPrefix(u, "http://") {
-		u = "https://" + strings.TrimPrefix(u, "http://")
 	}
 	body, err := fetchBytes(ctx, u)
 	if err != nil {
@@ -1046,41 +998,16 @@ func Subtitles(ctx context.Context, v Video) (string, error) {
 	return subtitlesToLRC(body)
 }
 
-// subLine is one cue of B 站's subtitle file.
+// subLine is one line of B 站's subtitle file, a JSON object per line.
 type subLine struct {
 	From    float64 `json:"from"` // seconds
 	Content string  `json:"content"`
 }
 
-func appendSubLine(out *strings.Builder, l subLine) {
-	content := strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(l.Content))
-	if content == "" {
-		return
-	}
-	from := l.From
-	if from < 0 {
-		from = 0
-	}
-	ms := int(from*1000 + 0.5)
-	cs := ((ms % 1000) + 5) / 10
-	total := ms/1000 + cs/100
-	cs %= 100
-	fmt.Fprintf(out, "[%02d:%02d.%02d]%s\n", total/60, total%60, cs, content)
-}
-
-// subtitlesToLRC turns B 站's BCC subtitle JSON ({"body":[...]}) or JSON lines
-// into LRC, one timestamped line each, to the hundredth of a second.
+// subtitlesToLRC turns B 站's JSON lines into LRC, one timestamped line
+// each, to the hundredth of a second.
 func subtitlesToLRC(data []byte) (string, error) {
 	var out strings.Builder
-	var doc struct {
-		Body []subLine `json:"body"`
-	}
-	if json.Unmarshal(data, &doc) == nil && len(doc.Body) > 0 {
-		for _, l := range doc.Body {
-			appendSubLine(&out, l)
-		}
-		return out.String(), nil
-	}
 	for _, raw := range strings.Split(string(data), "\n") {
 		if strings.TrimSpace(raw) == "" {
 			continue
@@ -1089,7 +1016,11 @@ func subtitlesToLRC(data []byte) (string, error) {
 		if err := json.Unmarshal([]byte(raw), &l); err != nil {
 			continue
 		}
-		appendSubLine(&out, l)
+		ms := int(l.From*1000 + 0.5)
+		cs := ((ms % 1000) + 5) / 10
+		total := ms/1000 + cs/100
+		cs %= 100
+		fmt.Fprintf(&out, "[%02d:%02d.%02d]%s\n", total/60, total%60, cs, l.Content)
 	}
 	return out.String(), nil
 }

@@ -146,10 +146,9 @@ func (l *Library) read(path string) (Track, bool) {
 		t.Album = strings.TrimSpace(m.Album())
 		picture = m.Picture()
 	}
-	if strings.EqualFold(filepath.Ext(path), ".m4a") {
+	t.Duration = duration(f, info.Size())
+	if t.Duration == 0 && strings.EqualFold(filepath.Ext(path), ".m4a") {
 		t.Duration = m4aDuration(f)
-	} else {
-		t.Duration = duration(f, info.Size())
 	}
 	t.Cover = l.cover(t.ID, path, picture)
 	t.LRC = lyrics(path)
@@ -256,8 +255,8 @@ func itoa(id int64) string {
 	return string(b[i:])
 }
 
-// duration reads how long the file plays: an MP3's frames, a FLAC's
-// header, an MP4's movie header, or 0 when none says.
+// duration reads how long the file plays: an MP3's frames, or a FLAC's
+// header, or 0 when neither says.
 func duration(f *os.File, size int64) time.Duration {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0
@@ -265,33 +264,15 @@ func duration(f *os.File, size int64) time.Duration {
 	head := make([]byte, 64<<10)
 	n, _ := io.ReadFull(f, head)
 	head = head[:n]
-	if len(head) >= 8 && string(head[4:8]) == "ftyp" {
-		return m4aDuration(f)
-	}
-	audioSize := size
-	if len(head) >= 10 && string(head[:3]) == "ID3" {
-		// Skip the ID3v2 tag (whose size is syncsafe) and optional 10-byte footer.
-		tagLen := int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
-		tagEnd := int64(10) + tagLen
-		if head[5]&0x10 != 0 {
-			tagEnd += 10
-		}
-		audioSize = max(size-tagEnd, 0)
-		if tagEnd < int64(len(head)) {
-			head = head[tagEnd:]
-		} else {
-			if _, err := f.Seek(tagEnd, io.SeekStart); err != nil {
-				return 0
-			}
-			head = make([]byte, 64<<10)
-			n, _ = io.ReadFull(f, head)
-			head = head[:n]
-		}
-	}
 	if i := indexOf(head, []byte("fLaC")); i >= 0 {
 		return flacDuration(head[i:])
 	}
-	return mp3Duration(head, audioSize)
+	if i := indexOf(head, []byte("ID3")); i == 0 && n >= 10 {
+		// Skip the ID3 tag, whose size is syncsafe.
+		tagLen := int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
+		head = head[min(int64(n), 10+tagLen):]
+	}
+	return mp3Duration(head, size)
 }
 
 // indexOf finds b in s, or -1.
@@ -310,50 +291,33 @@ var mp3Bitrates = [16]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224
 var mp3Rates = [4]int{44100, 48000, 32000, 0}
 var mp3BitratesV2 = [16]int{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0}
 
-// parseMP3Frame parses a 4-byte MPEG Layer III frame header, returning its
-// version, sample rate, bitrate (kbps), samples per frame, and frame byte size.
-func parseMP3Frame(h []byte) (version byte, rate, bitrate, samples, frameLen int, ok bool) {
-	if len(h) < 4 || h[0] != 0xff || h[1]&0xe0 != 0xe0 {
-		return 0, 0, 0, 0, 0, false
-	}
-	version = (h[1] >> 3) & 3 // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
-	layer := (h[1] >> 1) & 3  // 1: Layer III
-	bitrateIdx := int(h[2] >> 4)
-	rateIdx := int((h[2] >> 2) & 3)
-	if version == 1 || layer != 1 || bitrateIdx == 0 || bitrateIdx == 15 || rateIdx == 3 {
-		return 0, 0, 0, 0, 0, false
-	}
-	rate = mp3Rates[rateIdx]
-	bitrate = mp3Bitrates[bitrateIdx]
-	samples = 1152
-	coeff := 144
-	if version != 3 {
-		rate /= 2
-		if version == 0 {
-			rate /= 2
-		}
-		bitrate = mp3BitratesV2[bitrateIdx]
-		samples = 576
-		coeff = 72
-	}
-	if rate == 0 || bitrate == 0 {
-		return 0, 0, 0, 0, 0, false
-	}
-	pad := int(h[2]>>1) & 1
-	frameLen = coeff*bitrate*1000/rate + pad
-	if frameLen <= 0 {
-		return 0, 0, 0, 0, 0, false
-	}
-	return version, rate, bitrate, samples, frameLen, true
-}
-
 // mp3Duration reads the first frame of the audio: an MPEG 1/2/2.5 Layer III
 // frame, with a Xing or Info header giving its frames, or else a constant
-// bit rate that divides the audio byte length.
+// bit rate that divides the file's length.
 func mp3Duration(head []byte, size int64) time.Duration {
 	for i := 0; i+4 <= len(head); i++ {
-		version, rate, bitrate, samples, frameLen, ok := parseMP3Frame(head[i : i+4])
-		if !ok {
+		if head[i] != 0xff || head[i+1]&0xe0 != 0xe0 {
+			continue
+		}
+		version := (head[i+1] >> 3) & 3 // 3: MPEG 1, 2: MPEG 2, 0: MPEG 2.5
+		layer := (head[i+1] >> 1) & 3   // 1: Layer III
+		bitrateIdx := int(head[i+2] >> 4)
+		rateIdx := int((head[i+2] >> 2) & 3)
+		if version == 1 || layer != 1 || bitrateIdx == 0 || bitrateIdx == 15 || rateIdx == 3 {
+			continue
+		}
+		rate := mp3Rates[rateIdx]
+		bitrate := mp3Bitrates[bitrateIdx]
+		samples := 1152
+		if version != 3 {
+			rate /= 2
+			if version == 0 {
+				rate /= 2
+			}
+			bitrate = mp3BitratesV2[bitrateIdx]
+			samples = 576
+		}
+		if rate == 0 || bitrate == 0 {
 			continue
 		}
 		// A Xing or Info header follows the side information.
@@ -380,16 +344,11 @@ func mp3Duration(head []byte, size int64) time.Duration {
 				}
 			}
 		}
-		// When enough bytes follow, confirm a second valid frame header at
-		// i+frameLen so random bytes inside padding or containers are ignored.
-		if next := i + frameLen; next+4 <= len(head) {
-			nv, nr, _, _, _, nok := parseMP3Frame(head[next : next+4])
-			if !nok || nv != version || nr != rate {
-				continue
-			}
+		// Constant bit rate: the bytes left, at this rate.
+		audio := size
+		if i == 0 && len(head) >= 10 && string(head[:3]) == "ID3" {
+			audio -= int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
 		}
-		// Constant bit rate: the audio bytes from this frame on, at this rate.
-		audio := size - int64(i)
 		if audio <= 0 {
 			return 0
 		}

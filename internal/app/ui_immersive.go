@@ -379,7 +379,8 @@ func (a *app) immersive(c *ui.Context, body ui.Element, tr *netease.Track, tint,
 		a.infoColumn(c, tr, footPal, w, h)
 	}
 
-	// The lyrics, reading where there is room. A song's queue and comments
+	// The lyrics, reading where there is room; an episode's program or its
+	// captions a drawer of the same picture. A song's queue and comments
 	// are the panel the bar's [...] opens, over the picture.
 	if a.npDrawer.open {
 		if ui.ButtonBase(c.Key("dismiss-drawer")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
@@ -389,6 +390,8 @@ func (a *app) immersive(c *ui.Context, body ui.Element, tr *netease.Track, tint,
 	}
 	if a.npPane == paneLyrics {
 		a.reading(c, tr, tint, regions.lyrics, w, h)
+	} else if a.npPane == paneProgram || a.npPane == paneCaptions {
+		a.drawer(c, tr, w, h)
 	}
 
 	// The bar at the foot, hiding once the listener rests, and the panel
@@ -428,7 +431,8 @@ func (a *app) npInfoBottom(c *ui.Context, h float32) float32 {
 
 // infoColumn sets the song's name, its singer and the line it sings at,
 // centered over the picture above the bar across every aspect ratio, matching
-// the official client's layout.
+// the official client's layout. When a podcast drawer opens on the right of a
+// wide window, it centers within the remaining space on the left.
 func (a *app) infoColumn(c *ui.Context, tr *netease.Track, pal npTextColors, w, h float32) {
 	edge := npEdgePad(w)
 	name := clampRange(h*0.040, 24, 38)
@@ -438,6 +442,10 @@ func (a *app) infoColumn(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 	bottom := a.npInfoBottom(c, h)
 
 	left, right := edge, edge
+	if w >= 1000 && (a.npPane == paneProgram || a.npPane == paneCaptions) {
+		drawerW := min(420, max(360, w*0.3))
+		right = drawerW + edge*2
+	}
 	avail := max(w-left-right, 240)
 	width := min(avail, clampRange(w*0.66, 320, 760))
 	lineWidth := min(avail, clampRange(w*0.62, 300, 680))
@@ -465,6 +473,9 @@ func (a *app) infoColumn(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 // name, or what an instrumental shows instead. It draws only on the
 // cover's state, where the lyrics are not being read.
 func (a *app) nowLine(c *ui.Context, tr *netease.Track, pal npTextColors, size, width, gap float32, align ui.Align) {
+	if tr.ProgramID != 0 {
+		return
+	}
 	pl := a.pl
 	lines, loaded := pl.Lyrics()
 	if len(lines) == 0 {
@@ -560,6 +571,62 @@ func (a *app) reading(c *ui.Context, tr *netease.Track, tint ui.Color, lyricsTon
 	})
 }
 
+// drawer shows what aids the playing page: what a podcast is about, or its
+// captions. One at a time, they cover the right of the view where there is
+// room, and most of it where there is not, the bar at the foot kept beneath.
+// A song's queue and comments are the [...] of the bar's, in drawerPanel.
+func (a *app) drawer(c *ui.Context, tr *netease.Track, w, h float32) {
+	wide := w >= 1000
+	panel := ui.Column(c.Key("drawer"))
+	if wide {
+		panel.Absolute().Top(topBar(c)+6).Bottom(playerBarHeight+24).Right(28).Grow(0).Width(min(420, max(360, w*0.3))).
+			TransformOrigin(1, 0.5).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{X: 24, Scale: 0.98},
+				Exit:      &ui.Motion{X: 18, Scale: 0.98},
+			})
+	} else {
+		panel.Absolute().Top(topBar(c)+6).Bottom(playerBarHeight+24).Left(28).Right(28).
+			TransformOrigin(0.5, 1).
+			Transition(ui.ElementTransition{
+				Animation: &ui.Snappy,
+				Colors:    true,
+				Enter:     &ui.Motion{Y: 16, Scale: 0.96},
+				Exit:      &ui.Motion{Y: 12, Scale: 0.98},
+			})
+	}
+	title := "节目简介"
+	if a.npPane == paneCaptions {
+		title = "字幕"
+	}
+	// Its corners, its shade and its head are the panel's of the [...] the
+	// bar opens.
+	panel.Radius(radiusPanel).Background(ui.RGBA(14, 14, 16, 0.88)).Border(1, white.Alpha(0.1)).
+		Shadow(0, 30, 70, -20, ui.RGBA(0, 0, 0, 0.5)).
+		Padding(12, 16).AlignItems(ui.Stretch).TextColor(white)
+	panel.Children(func() {
+		// The drawer's head: what it is, and the closing of it, which the
+		// same of its entry, and the escape key, do also.
+		ui.Row(c).Height(34).Padding(0, 4).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, title).FontSize(20).FontWeight(700).Grow(1).SingleLine()
+			if iconButton(c.Key("close-drawer"), iconX, 16, white.Alpha(0.82), "收起").Clicked() {
+				a.npPane = paneCover
+			}
+		})
+		// Its body, which keeps its scroll of itself.
+		ui.Box(c.Key(a.npPane)).Grow(1).AlignItems(ui.Stretch).Transition(paneMotion).Children(func() {
+			switch a.npPane {
+			case paneProgram:
+				a.programPane(c, tr)
+			default:
+				a.captionsPane(c, tr, h)
+			}
+		})
+	})
+}
+
 // immBar is the bar at the foot of the playing page: the progress, with
 // the times it stands between, and the controls, what acts on the song at
 // their left, the entries of the page, the quality, its volume and the
@@ -599,9 +666,7 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 				if iconButton(c.Key("np-info-toggle"), iconDown, 18, fgSoft, "收起正在播放").Clicked() {
 					a.nowPlaying = false
 				}
-				if tr.ID > 0 {
-					a.likeButton(c.Key("like"), tr, 20, fgSoft)
-				}
+				a.likeButton(c.Key("like"), tr, 20, fgSoft)
 				qualityBadge(c, pl.Stream(), badge)
 			})
 			// The playing and the going, in the middle, where they stay
@@ -610,12 +675,15 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 			// The playing page's entries at the right, aligned with the main
 			// player bar's right cluster: collect (+), drawer (...), volume.
 			ui.Row(c).Grow(1).Basis(0).MinWidth(120).Justify(ui.End).AlignItems(ui.Center).Gap(8).Children(func() {
-				if tr.ID > 0 {
-					a.collectButton(c, tr, fgSoft)
-				} else if tr.ID < 0 {
-					if iconButton(c.Key("collect"), iconCollect, 20, fgSoft, "添加到歌单").Clicked() {
-						a.plAdding = playlistAdding{open: true, track: *tr}
+				// An episode has its description and its captions for a
+				// song's drawer.
+				if tr.ProgramID != 0 {
+					a.paneButton(c, paneProgram, iconInfo, "简介", true, fg, fgSoft)
+					if a.captionsShown() {
+						a.paneButton(c, paneCaptions, iconCaptions, "字幕", true, fg, fgSoft)
 					}
+				} else {
+					a.collectButton(c, tr, fgSoft)
 				}
 				a.drawerButton(c, fg, fgSoft)
 				a.volumeButton(c.Key("volume"), fgSoft)

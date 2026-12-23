@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
-	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -128,17 +127,19 @@ func TestWritesGoThroughGate(t *testing.T) {
 	t.Cleanup(func() { calls = old })
 	calls.refuse(429)
 	for name, write := range map[string]func() error{
-		"like":            func() error { return Like(1, true) },
-		"like comment":    func() error { return LikeComment("R_SO_4_1", 2, true) },
-		"collect album":   func() error { return CollectAlbum(1, true) },
-		"follow artist":   func() error { return FollowArtist(1, true) },
-		"save playlist":   func() error { return SubscribePlaylist(1, true) },
-		"create playlist": func() error { _, err := CreatePlaylist("x"); return err },
-		"rename playlist": func() error { return RenamePlaylist(1, "x") },
-		"add to list":     func() error { return AddToPlaylist(1, 2) },
-		"remove from list": func() error { return RemoveFromPlaylist(1, 2) },
-		"delete playlist": func() error { return DeletePlaylist(1) },
-		"trash a song":    func() error { return FMTrash(1) },
+		"like":              func() error { return Like(1, true) },
+		"like episode":      func() error { return LikeProgram(1, true) },
+		"like comment":      func() error { return LikeComment("R_SO_4_1", 2, true) },
+		"collect album":     func() error { return CollectAlbum(1, true) },
+		"follow artist":     func() error { return FollowArtist(1, true) },
+		"subscribe podcast": func() error { return SubscribePodcast(1, true) },
+		"save playlist":     func() error { return SubscribePlaylist(1, true) },
+		"create playlist":   func() error { _, err := CreatePlaylist("x"); return err },
+		"rename playlist":   func() error { return RenamePlaylist(1, "x") },
+		"add to list":       func() error { return AddToPlaylist(1, 2) },
+		"remove from list":  func() error { return RemoveFromPlaylist(1, 2) },
+		"delete playlist":   func() error { return DeletePlaylist(1) },
+		"trash a song":      func() error { return FMTrash(1) },
 	} {
 		if err := write(); !errors.Is(err, ErrPaused) {
 			t.Errorf("%s: err = %v, want ErrPaused", name, err)
@@ -222,29 +223,5 @@ func TestGateCapsInFlight(t *testing.T) {
 	case <-taken:
 	case <-time.After(time.Second):
 		t.Fatal("a call did not go out once a slot was free")
-	}
-}
-
-// A per-song -460 refusal inside an HTTP 200 SongURL payload still pauses
-// account-mutating calls through the global risk-control gate.
-func TestSongURLPerItem460PausesGate(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"code":200,"data":[{"id":1,"code":-460,"message":"Cheating"}]}`))
-	}))
-	defer srv.Close()
-
-	oldDomain, oldCalls, oldJar := eapiDomain, calls, httpClient.Jar
-	t.Cleanup(func() { eapiDomain, calls, httpClient.Jar = oldDomain, oldCalls, oldJar })
-	jar, _ := cookiejar.New(nil)
-	httpClient.Jar = jar
-	eapiDomain = srv.URL
-	calls, _ = newFakeGate()
-
-	if _, err := SongURL(1, "exhigh"); err == nil {
-		t.Fatal("SongURL succeeded on -460 item code")
-	}
-	if err := Like(1, true); !errors.Is(err, ErrPaused) {
-		t.Fatalf("write after SongURL -460: err = %v, want ErrPaused", err)
 	}
 }

@@ -248,45 +248,39 @@ func (a *app) searchField(c *ui.Context) {
 					row.Background(row.AnimateColor("bg", rg, hoverFade))
 					return row
 				}
-				_, winH := c.Size()
-				maxH := max(float32(180), min(float32(440), winH-topBar(c)-72))
 				if q == "" {
 					panel.Label("搜索历史")
 					ui.Row(c).Padding(2, 4, 2, 10).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, "搜索历史").FontSize(sideFont(12)).TextColor(p.muted).Grow(1)
 						iconButton(c.Key("clear"), iconTrash, 14, p.muted, "清空搜索历史").KeepFocus().OnClick(a.clearSearchHistory)
 					})
-					ui.Scroll(c.Key("suggest-scroll")).MaxHeight(maxH).Children(func() {
-						for _, h := range a.settings.SearchHistory {
-							option("history:"+h, h).Children(func() {
-								ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
-								ui.Text(c, h).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
-							})
-						}
-					})
+					for _, h := range a.settings.SearchHistory {
+						option("history:"+h, h).Children(func() {
+							ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
+							ui.Text(c, h).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
+						})
+					}
 					return
 				}
 				panel.Label("搜索建议")
-				ui.Scroll(c.Key("suggest-scroll")).MaxHeight(maxH).Children(func() {
-					// The query first, which Enter searches as typed.
-					option("query", "搜索 "+q).Children(func() {
-						ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
-						ui.Text(c, "搜索 "+q).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
-					})
-					if s.query == q {
-						for _, sg := range s.items {
-							option(sg.key, sg.kind+"："+sg.name).Children(func() {
-								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-									ui.Text(c, sg.name).FontSize(sideFont(13)).SingleLine()
-									if sg.detail != "" {
-										ui.Text(c, sg.detail).FontSize(sideFont(11.5)).TextColor(p.muted).SingleLine()
-									}
-								})
-								ui.Text(c, sg.kind).FontSize(sideFont(11.5)).TextColor(p.faint)
-							})
-						}
-					}
+				// The query first, which Enter searches as typed.
+				option("query", "搜索 "+q).Children(func() {
+					ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
+					ui.Text(c, "搜索 "+q).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
 				})
+				if s.query == q {
+					for _, sg := range s.items {
+						option(sg.key, sg.kind+"："+sg.name).Children(func() {
+							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+								ui.Text(c, sg.name).FontSize(sideFont(13)).SingleLine()
+								if sg.detail != "" {
+									ui.Text(c, sg.detail).FontSize(sideFont(11.5)).TextColor(p.muted).SingleLine()
+								}
+							})
+							ui.Text(c, sg.kind).FontSize(sideFont(11.5)).TextColor(p.faint)
+						})
+					}
+				}
 			})
 			if key, ok := cb.Chosen(); ok {
 				cb.SetOpen(false)

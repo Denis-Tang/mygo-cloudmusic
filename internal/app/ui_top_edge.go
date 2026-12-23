@@ -298,6 +298,10 @@ func (a *app) currentPageTitle() string {
 		if pl := a.biliPlaylist(a.route.id); pl != nil {
 			return pl.Name
 		}
+	case pagePodcast:
+		if d := a.podcasts[a.route.id]; d != nil && d.podcast != nil {
+			return d.podcast.Name
+		}
 	case pageLocal:
 		return "本地音乐"
 	case pageCharts:

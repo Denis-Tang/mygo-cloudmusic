@@ -332,7 +332,7 @@ func (a *app) statusToast(c *ui.Context) {
 	p := a.collectPalette()
 	pop := popoverColors(p.dark)
 	left := a.sidebarWidth()
-	if a.npOpen || a.reportOpen {
+	if a.npOpen {
 		left = 0
 	}
 	w, _ := c.Size()

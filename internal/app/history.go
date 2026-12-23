@@ -121,7 +121,7 @@ func (a *app) historySnapshot() history.Snapshot {
 	if tr == nil {
 		return history.Snapshot{}
 	}
-	source, key, trackID, cover, mode := a.classifyTrack(tr)
+	source, key, trackID, progID, cover, mode := a.classifyTrack(tr)
 	artists := make([]string, 0, len(tr.Artists))
 	artistIDs := make([]int64, 0, len(tr.Artists))
 	for _, ar := range tr.Artists {
@@ -144,6 +144,7 @@ func (a *app) historySnapshot() history.Snapshot {
 		Source:    source,
 		TrackKey:  key,
 		TrackID:   trackID,
+		ProgramID: progID,
 		Name:      tr.Name,
 		Artists:   artists,
 		ArtistIDs: artistIDs,
@@ -156,23 +157,16 @@ func (a *app) historySnapshot() history.Snapshot {
 
 // classifyTrack determines the local source, privacy-safe TrackKey, and mode
 // for a track currently loaded in the player.
-func (a *app) classifyTrack(tr *netease.Track) (source, key string, trackID int64, cover, mode string) {
+func (a *app) classifyTrack(tr *netease.Track) (source, key string, trackID, progID int64, cover, mode string) {
 	if tr == nil {
-		return "", "", 0, "", ""
+		return "", "", 0, 0, "", ""
 	}
 	switch {
 	case tr.ID <= -int64(biliBase):
 		source = history.SourceBili
 		mode = "bili"
 		if v, ok := a.biliVideos[tr.ID]; ok && v.Bvid != "" {
-			switch {
-			case tr.ID <= -int64(biliSliceBase):
-				key = fmt.Sprintf("bili:%s#%d", v.Bvid, -tr.ID)
-			case v.CID > 0:
-				key = fmt.Sprintf("bili:%s:%d", v.Bvid, v.CID)
-			default:
-				key = "bili:" + v.Bvid
-			}
+			key = "bili:" + v.Bvid
 		} else {
 			key = fmt.Sprintf("bili:%d", -tr.ID)
 		}
@@ -187,7 +181,12 @@ func (a *app) classifyTrack(tr *netease.Track) (source, key string, trackID int6
 	default:
 		source = history.SourceNetEase
 		trackID = tr.ID
-		key = fmt.Sprintf("netease:%d", tr.ID)
+		progID = tr.ProgramID
+		if tr.ProgramID > 0 {
+			key = fmt.Sprintf("netease:prog:%d", tr.ProgramID)
+		} else {
+			key = fmt.Sprintf("netease:%d", tr.ID)
+		}
 		if strings.HasPrefix(tr.Album.PicURL, "http://") || strings.HasPrefix(tr.Album.PicURL, "https://") {
 			cover = tr.Album.PicURL
 		}
@@ -200,7 +199,7 @@ func (a *app) classifyTrack(tr *netease.Track) (source, key string, trackID int6
 			mode = "normal"
 		}
 	}
-	return source, key, trackID, cover, mode
+	return source, key, trackID, progID, cover, mode
 }
 
 // measureHistory reads disk stats for the local history store off the UI thread.
@@ -298,11 +297,6 @@ func (a *app) clearHistory() {
 		return
 	}
 	a.historyClearOpen = false
-	if a.tracker != nil {
-		a.tracker.Reset()
-	}
-	a.reportGen++
-	a.reportLoading = false
 	st := a.playHistory
 	a.reportData = nil
 	a.historyStats = history.Stats{Available: true}

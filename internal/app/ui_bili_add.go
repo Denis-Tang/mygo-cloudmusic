@@ -27,14 +27,7 @@ func (a *app) addToBiliPlaylist(id int64, tr netease.Track) {
 			return
 		}
 	}
-	item := biliItem{Track: tr}
-	if v, ok := a.biliVideos[tr.ID]; ok {
-		item.Video = &v
-		if r, ok := a.biliRemotes[tr.ID]; ok {
-			item.Start, item.End = r.Start.Milliseconds(), r.End.Milliseconds()
-		}
-	}
-	pl.Items = append(pl.Items, item)
+	pl.Items = append(pl.Items, biliItem{Track: tr})
 	a.saveBiliPlaylists()
 	a.toast = "已添加到「" + pl.Name + "」"
 	a.plAdding.open = false

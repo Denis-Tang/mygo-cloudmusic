@@ -24,6 +24,7 @@ const (
 type TrackRank struct {
 	TrackKey   string
 	TrackID    int64
+	ProgramID  int64
 	Source     string
 	Name       string
 	Artist     string
@@ -118,25 +119,19 @@ type Report struct {
 
 	Sources []SourceStat
 	Persona Persona
-
-	netEaseTopIDs []int64
 }
 
 // NetEaseTopTrackIDs returns up to limit unique NetEase song IDs from the
-// listener's top tracks (skipping local files and Bilibili items) for creating
-// an annual NetEase playlist.
+// listener's top tracks (skipping local files, Bilibili items, and podcast
+// episodes) for creating an annual NetEase playlist.
 func (r *Report) NetEaseTopTrackIDs(limit int) []int64 {
 	if r == nil || limit <= 0 {
 		return nil
 	}
-	if len(r.netEaseTopIDs) > 0 {
-		n := min(limit, len(r.netEaseTopIDs))
-		return append([]int64(nil), r.netEaseTopIDs[:n]...)
-	}
 	var ids []int64
 	seen := map[int64]bool{}
 	for _, tr := range r.TopTracks {
-		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 {
+		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 || tr.ProgramID > 0 {
 			continue
 		}
 		if seen[tr.TrackID] {
@@ -238,13 +233,14 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 		tr := tracks[ev.TrackKey]
 		if tr == nil {
 			tr = &TrackRank{
-				TrackKey: ev.TrackKey,
-				TrackID:  ev.TrackID,
-				Source:   ev.Source,
-				Name:     ev.Name,
-				Artist:   ev.ArtistText(),
-				Album:    ev.Album,
-				Cover:    ev.Cover,
+				TrackKey:  ev.TrackKey,
+				TrackID:   ev.TrackID,
+				ProgramID: ev.ProgramID,
+				Source:    ev.Source,
+				Name:      ev.Name,
+				Artist:    ev.ArtistText(),
+				Album:     ev.Album,
+				Cover:     ev.Cover,
 			}
 			tracks[ev.TrackKey] = tr
 		}
@@ -326,9 +322,6 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 		// Album aggregation (skip blank album names).
 		if albumName := strings.TrimSpace(ev.Album); albumName != "" {
 			key := albumName + "|" + ev.ArtistText()
-			if ev.AlbumID > 0 {
-				key = fmt.Sprintf("id:%d", ev.AlbumID)
-			}
 			al := albums[key]
 			if al == nil {
 				al = &AlbumRank{
@@ -377,9 +370,7 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 		rep.BusiestDay = &DayMoment{Date: busiestDay, Plays: busiest.plays, Duration: busiest.dur}
 	}
 
-	// Top tracks (display top 20, while keeping up to 100 eligible NetEase song
-	// IDs across the full ranking so local/Bilibili tracks never starve
-	// annual playlist creation).
+	// Top tracks (keep top 20 so NetEaseTopTrackIDs has plenty of candidates).
 	allTracks := make([]TrackRank, 0, len(tracks))
 	for _, tr := range tracks {
 		allTracks = append(allTracks, *tr)
@@ -393,20 +384,6 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 		}
 		return cmp.Compare(a.TrackKey, b.TrackKey)
 	})
-	seenNetEase := make(map[int64]bool, 32)
-	for _, tr := range allTracks {
-		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 {
-			continue
-		}
-		if seenNetEase[tr.TrackID] {
-			continue
-		}
-		seenNetEase[tr.TrackID] = true
-		rep.netEaseTopIDs = append(rep.netEaseTopIDs, tr.TrackID)
-		if len(rep.netEaseTopIDs) >= 100 {
-			break
-		}
-	}
 	if len(allTracks) > 20 {
 		rep.TopTracks = allTracks[:20]
 	} else {
@@ -475,10 +452,7 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 		if c := cmp.Compare(b.Duration, a.Duration); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.Name, b.Name); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Artist, b.Artist)
+		return cmp.Compare(a.Name, b.Name)
 	})
 	if len(allAlbums) > 5 {
 		rep.TopAlbums = allAlbums[:5]

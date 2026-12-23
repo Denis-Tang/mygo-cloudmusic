@@ -82,8 +82,8 @@ func openM4AStream(dl *download) (*m4aStream, error) {
 		return nil, err
 	}
 	s := &m4aStream{dec: dec, dl: dl, rate: info.SampleRate, ch: info.Channels, drop: dl.Close}
-	if s.rate <= 0 || s.ch <= 0 {
-		return nil, fmt.Errorf("player: invalid audio format (%d Hz, %d ch)", s.rate, s.ch)
+	if s.rate == 0 {
+		return nil, fmt.Errorf("player: the song says no sample rate")
 	}
 	s.frames = int64(info.Duration.Seconds() * float64(s.rate))
 	if s.frames <= 0 && info.FrameCount > 0 {
@@ -111,8 +111,7 @@ func (s *m4aStream) Read(dst []float32) (int, error) {
 	if frames == 0 {
 		return 0, nil
 	}
-	frameBytes := s.ch * 2
-	need := frames * frameBytes
+	need := frames * 4
 	if len(s.left) < need {
 		buf := make([]byte, need)
 		n := copy(buf, s.left)
@@ -126,17 +125,17 @@ func (s *m4aStream) Read(dst []float32) (int, error) {
 			}
 		}
 		s.left = buf[:n]
-		if n < frameBytes {
+		if n < 4 {
 			if err == nil {
 				err = io.ErrUnexpectedEOF
 			}
 			return 0, err
 		}
 	}
-	got := min(need, len(s.left)) / frameBytes
+	got := min(need, len(s.left)) / 4
 	for i := 0; i < got; i++ {
 		var l, r int16
-		src := s.left[i*frameBytes:]
+		src := s.left[i*4:]
 		switch s.ch {
 		case 1:
 			l = int16(binary.LittleEndian.Uint16(src))
@@ -148,7 +147,7 @@ func (s *m4aStream) Read(dst []float32) (int, error) {
 		dst[i*2] = float32(l) / (1 << 15)
 		dst[i*2+1] = float32(r) / (1 << 15)
 	}
-	s.left = s.left[got*frameBytes:]
+	s.left = s.left[got*4:]
 	return got * 2, nil
 }
 

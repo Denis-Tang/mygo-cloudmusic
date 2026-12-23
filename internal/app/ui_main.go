@@ -132,7 +132,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.npActiveAt = ev.Time
 		return rested && ev.Kind == ui.InputPointerMove
 	})
-	if !a.modalOpen() && !c.Focused(a.searchBox) && !c.Focused(a.biliBox) {
+	if !a.settingsOpen && !a.appearanceOpen && !a.historyClearOpen && !c.Focused(a.searchBox) {
 		// Space plays and pauses wherever the focus is, as in Music. On
 		// the container around everything, it comes before a button the
 		// pointer focused, which would take Space as a click; on the
@@ -246,16 +246,6 @@ func (a *app) viewBody(c *ui.Context) {
 	a.syncWindows()
 }
 
-// modalOpen reports whether any dialog or full-screen overlay is currently open,
-// so global playback shortcuts like Space do not hijack text entry or controls.
-func (a *app) modalOpen() bool {
-	return a.settingsOpen || a.appearanceOpen || a.historyClearOpen || a.reportOpen ||
-		a.login.open || a.collecting.open || a.naming.open || a.deleting.open ||
-		a.biliNaming.open || a.biliDeleting.open || a.biliDraft.open || a.biliCollect.open ||
-		a.biliSliceAsk.open || a.plAdding.open || a.biliNewPL.open ||
-		a.biliLogin.open || a.biliImport.open
-}
-
 func (a *app) shortcuts(c *ui.Context) {
 	// The side buttons of a mouse, the keys of keyboards that have them
 	// and swipes between pages, and the keys of Music.
@@ -325,6 +315,10 @@ func (a *app) load(r route) {
 		a.loadAlbum(r.id)
 	case pageUser:
 		a.loadUser(r.id)
+	case pagePodcast:
+		a.loadPodcast(r.id)
+	case pagePodcasts:
+		a.loadPodcastTab()
 	}
 }
 
@@ -476,37 +470,6 @@ func (a *app) windowControls(c *ui.Context) {
 		return
 	}
 	maximized := a.win != nil && a.win.IsMaximized()
-	if a.reportOpen {
-		w, _ := c.Size()
-		chrome := npChromeStyle(regionTone{luma: 0.12})
-		ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(topBar(c)).
-			AlignItems(ui.Center).Gap(4).Padding(0, npEdgePad(w), 0, 0).Children(func() {
-			a.npWindowControl(c, "minimize", iconMin, "最小化", false, false, chrome, func() {
-				if a.win != nil {
-					a.win.Minimize()
-				}
-			})
-			if maximized {
-				a.npWindowControl(c, "restore", iconRestore, "还原", false, true, chrome, func() {
-					if a.win != nil {
-						a.win.Restore()
-					}
-				})
-			} else {
-				a.npWindowControl(c, "maximize", iconMax, "最大化", false, true, chrome, func() {
-					if a.win != nil {
-						a.win.Maximize()
-					}
-				})
-			}
-			a.npWindowControl(c, "close", iconX, "关闭", true, false, chrome, func() {
-				if a.win != nil {
-					a.win.Close()
-				}
-			})
-		})
-		return
-	}
 	if a.npOpen {
 		w, h := c.Size()
 		awake := a.npAwake(c)
@@ -727,6 +690,10 @@ func (a *app) content(c *ui.Context) {
 			a.collectedPage(c)
 		case pageUser:
 			a.userPage(c)
+		case pagePodcast:
+			a.podcastPage(c)
+		case pagePodcasts:
+			a.podcastsPage(c)
 		case pageLocal:
 			a.localPage(c)
 		case pageBili:
@@ -797,7 +764,7 @@ func (a *app) loadHome() {
 				if a.hasBlockedArtist(s) {
 					return true
 				}
-				if !options.ByDate || s.ID < 0 {
+				if !options.ByDate || s.ProgramID != 0 || s.ID < 0 {
 					return false
 				}
 				// An album still unknown after the batch gets a follow-up lookup.

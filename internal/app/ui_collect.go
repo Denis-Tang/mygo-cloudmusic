@@ -151,9 +151,9 @@ func (a *app) collectPlaylistRow(c *ui.Context, pl *netease.Playlist, d *collect
 	}
 }
 
-// collectPalette keeps the playing page's and annual report's panels dark and follows the other pages.
+// collectPalette keeps the playing page's panel dark and follows the other pages.
 func (a *app) collectPalette() palette {
-	if a.npOpen || a.reportOpen {
+	if a.npOpen {
 		return paletteFor(&ui.Theme{Dark: true})
 	}
 	return a.pal

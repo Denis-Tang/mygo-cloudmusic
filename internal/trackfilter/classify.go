@@ -4,8 +4,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"netease-music-mygo/internal/netease"
 )
@@ -37,7 +35,7 @@ func Classify(snap *netease.ArtistSnapshot) (bool, string) {
 		return false, ""
 	}
 	for _, al := range snap.Albums {
-		if al.PublishTime != 0 {
+		if al.PublishTime > 0 {
 			dates = append(dates, al.PublishTime)
 		}
 		if al.Size <= 2 || strings.EqualFold(al.Type, "Single") {
@@ -64,7 +62,7 @@ func Classify(snap *netease.ArtistSnapshot) (bool, string) {
 		avgGapDays = spanDays / float64(len(dates)-1)
 		cutoff30d := latest - int64(30*24*time.Hour/time.Millisecond)
 		for _, al := range snap.Albums {
-			if al.PublishTime != 0 && al.PublishTime >= cutoff30d && (al.Size <= 2 || strings.EqualFold(al.Type, "Single")) {
+			if al.PublishTime >= cutoff30d && (al.Size <= 2 || strings.EqualFold(al.Type, "Single")) {
 				recent30dSingles++
 			}
 		}
@@ -98,8 +96,8 @@ func Classify(snap *netease.ArtistSnapshot) (bool, string) {
 	return false, ""
 }
 
-// matchExplicitAIMark checks for clear AI-music tags while respecting Latin
-// word boundaries so words like "audio" or "Cláudio" never match "udio".
+// matchExplicitAIMark checks for clear AI-music tags while respecting ASCII
+// word boundaries so words like "audio" never match "udio".
 func matchExplicitAIMark(text string) string {
 	if text == "" {
 		return ""
@@ -121,8 +119,8 @@ func matchExplicitAIMark(text string) string {
 }
 
 func containsWord(s, word string) bool {
-	isWord := func(r rune) bool {
-		return unicode.Is(unicode.Latin, r) || unicode.IsDigit(r)
+	isWord := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
 	}
 	for i := 0; i < len(s); {
 		idx := strings.Index(s[i:], word)
@@ -131,16 +129,8 @@ func containsWord(s, word string) bool {
 		}
 		start := i + idx
 		end := start + len(word)
-		leftOK := true
-		if start > 0 {
-			r, _ := utf8.DecodeLastRuneInString(s[:start])
-			leftOK = !isWord(r)
-		}
-		rightOK := true
-		if end < len(s) {
-			r, _ := utf8.DecodeRuneInString(s[end:])
-			rightOK = !isWord(r)
-		}
+		leftOK := start == 0 || !isWord(s[start-1])
+		rightOK := end == len(s) || !isWord(s[end])
 		if leftOK && rightOK {
 			return true
 		}

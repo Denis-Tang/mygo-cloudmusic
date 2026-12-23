@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -758,17 +757,6 @@ func (p *Player) loadSkipping(at, skipped int, play bool, from time.Duration, sk
 	}
 	if remote {
 		p.start, p.end = rem.Start, rem.End
-		if rem.Resolve != nil {
-			// Share a single resolution between player-lyrics and player-open.
-			orig := rem.Resolve
-			var once sync.Once
-			var resolvedRem Remote
-			var resolveErr error
-			rem.Resolve = func() (Remote, error) {
-				once.Do(func() { resolvedRem, resolveErr = orig() })
-				return resolvedRem, resolveErr
-			}
-		}
 	}
 	p.pending = p.start + max(from, 0)
 	if p.end > p.start {

@@ -105,39 +105,3 @@ func TestBiliListsAllAndOne(t *testing.T) {
 		t.Fatalf("videos %d, want all five again", len(got))
 	}
 }
-
-// markBiliSeen writes each new video only into its own uploader's Seen list,
-// and unfollowing clears that uploader's unseen count from the badge.
-func TestMarkBiliSeenScopedPerUploaderAndUnfollowBadge(t *testing.T) {
-	followsFile(t)
-	a := newTestApp()
-	a.follows = []biliFollow{
-		{Mid: 10, Name: "甲"},
-		{Mid: 20, Name: "乙"},
-	}
-	a.biliFeed = []bilibili.Video{
-		{Bvid: "BVa1", UpMid: 10, PubDate: 200},
-		{Bvid: "BVb1", UpMid: 20, PubDate: 100},
-	}
-	a.biliNew = map[string]bool{"BVa1": true, "BVb1": true}
-	a.biliNewMid = map[string]int64{"BVa1": 10, "BVb1": 20}
-	a.biliNewNum = a.countNew()
-	if a.biliNewNum != 2 {
-		t.Fatalf("biliNewNum = %d, want 2", a.biliNewNum)
-	}
-	// Unfollowing uploader 10 drops their video from the badge immediately.
-	a.unfollowBili(10)
-	if a.biliNewNum != 1 {
-		t.Fatalf("biliNewNum after unfollow = %d, want 1", a.biliNewNum)
-	}
-	// Add uploader 10 back cleanly and verify markBiliSeen scopes Seen per uploader.
-	a.follows = append(a.follows, biliFollow{Mid: 10, Name: "甲"})
-	a.markBiliSeen()
-	if len(a.follows[0].Seen) != 1 || a.follows[0].Seen[0] != "BVb1" {
-		t.Fatalf("uploader 20 Seen = %v, want [BVb1]", a.follows[0].Seen)
-	}
-	if len(a.follows[1].Seen) != 0 {
-		t.Fatalf("uploader 10 Seen polluted with another uploader's video: %v", a.follows[1].Seen)
-	}
-}
-
