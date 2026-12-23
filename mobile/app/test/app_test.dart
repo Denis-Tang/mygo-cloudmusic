@@ -40,6 +40,17 @@ Future<void> start(WidgetTester t, Size size, {bool signedIn = false}) async {
         'playlist': {'id': 2, 'name': '自己的', 'creatorId': 7, 'trackCount': 2},
         'tracks': [song(1), song(2)],
       },
+      'makePlaylist' => {'id': 9, 'name': jsonDecode(c.arguments)['title']},
+      'album' => {
+        'album': {'id': 5, 'name': '一张专辑', 'artist': '歌手1', 'at': 0},
+        'tracks': [song(1)],
+      },
+      'look' => [
+        {'id': 5, 'name': '一张专辑', 'artist': '歌手1'},
+      ],
+      'albums' => [
+        if (asked.any((a) => a.$1 == 'collectAlbum' && a.$2['on'])) {'id': 5, 'name': '一张专辑'},
+      ],
       'featured' || 'recommend' => [
         for (var i = 1; i <= 12; i++) {'id': i, 'name': '歌单$i', 'cover': ''},
       ],
@@ -211,6 +222,51 @@ void main() {
       await t.pumpAndSettle();
       expect(asked.lastWhere((a) => a.$1 == 'addSong').$2, {'id': 2, 'song': i});
       expect(find.text(says), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+    }
+  });
+
+  // A playlist made from a song's menu has that song in it; with no name, or
+  // the sheet closed, none is made.
+  testWidgets('playlist is made for a song', (t) async {
+    await start(t, const Size(390, 844), signedIn: true);
+    await t.tap(label('每日推荐'));
+    await t.pumpAndSettle();
+    await t.tap(label('歌1的更多操作'));
+    await t.pumpAndSettle();
+    await t.tap(label('收藏到歌单'));
+    await t.pumpAndSettle();
+    await t.tap(label('新建歌单'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(CupertinoTextField), '  ');
+    await t.tap(label('完成'));
+    await t.pumpAndSettle();
+    expect(asked.where((a) => a.$1 == 'makePlaylist'), isEmpty);
+    await t.enterText(find.byType(CupertinoTextField), ' 夜里听 ');
+    await t.tap(label('完成'));
+    await t.pumpAndSettle();
+    expect(asked.singleWhere((a) => a.$1 == 'makePlaylist').$2, {'title': '夜里听'});
+    expect(asked.singleWhere((a) => a.$1 == 'addSong').$2, {'id': 9, 'song': 1});
+    expect(find.text('已收藏到「夜里听」'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+  });
+
+  // Someone else's playlist and an album are saved by their button, which
+  // then lets them go again.
+  testWidgets('playlist and album are saved', (t) async {
+    await start(t, const Size(390, 844), signedIn: true);
+    await t.tap(label('搜索'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(CupertinoSearchTextField), '专辑');
+    await t.tap(find.text('专辑').last);
+    await t.pumpAndSettle();
+    await t.tap(label('一张专辑，歌手1'));
+    await t.pumpAndSettle();
+    for (final on in [true, false]) {
+      await t.tap(label(on ? '收藏' : '已收藏'));
+      await t.pumpAndSettle();
+      expect(asked.lastWhere((a) => a.$1 == 'collectAlbum').$2, {'id': 5, 'on': on});
+      if (on) expect(label('已收藏'), findsOneWidget);
       await t.pump(const Duration(seconds: 2));
     }
   });
