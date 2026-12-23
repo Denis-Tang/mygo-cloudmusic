@@ -120,7 +120,7 @@ MyGo 云音乐是一款面向 Windows 和 Linux 的第三方网易云音乐客�
 <details>
 <summary>预览新版更新窗口</summary>
 
-![更新窗口示例：唱片中央的暖金标签印有还原号，下方显示版本变化与更新说明](docs/images/update-window.png)
+![更新窗口示例：标题旁显示版本变化，右上角的还原号与声波在下载时显示进度](docs/images/update-window.png)
 
 </details>
 
