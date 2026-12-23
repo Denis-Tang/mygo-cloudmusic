@@ -41,11 +41,15 @@ var biliAccountFile = func() (string, error) {
 var (
 	biliQRCode     = bilibili.QRCode
 	biliQRPoll     = bilibili.PollLogin
-	biliNav        = bilibili.Nav
+	biliNav        = bilibili.NavWithCookie
 	biliFavFolders = bilibili.FavFolders
 	biliFavItems   = bilibili.FavItems
 	biliFollowings = bilibili.Followings
 )
+
+// biliMaxQRPolls bounds QR status polling (~3 minutes) so a dead network never
+// keeps polling forever.
+const biliMaxQRPolls = 90
 
 // loadBiliAccount reads the account signed in, if any, and signs the site's
 // calls in with it.
@@ -95,7 +99,9 @@ func (a *app) saveBiliAccount(acc *biliAccount) {
 // signOutBili forgets the account, and the cookie with it.
 func (a *app) signOutBili() {
 	a.saveBiliAccount(nil)
-	a.biliImport = biliImport{}
+	a.biliLogin.gen++
+	a.biliLogin.open = false
+	a.biliImport = biliImport{gen: a.biliImport.gen + 1}
 	a.toast = "已退出 B 站账号"
 	a.redraw()
 }
@@ -126,7 +132,7 @@ func (a *app) openBiliLogin() {
 			code, err = qr.Encode(login.URL, qr.M)
 		}
 		a.post(func() {
-			if gen != a.biliLogin.gen {
+			if gen != a.biliLogin.gen || !a.biliLogin.open {
 				return
 			}
 			a.biliLogin.loading = false
@@ -141,25 +147,23 @@ func (a *app) openBiliLogin() {
 }
 
 // pollBiliLogin asks every two seconds whether the code was scanned, until
-// the sign-in ends or the dialog closes.
+// the sign-in ends, the dialog closes, or the poll cap is reached.
 func (a *app) pollBiliLogin(gen int, key string) {
 	go func() {
 		defer diag.Recover("bili-login-poll")
-		for {
+		for range biliMaxQRPolls {
 			time.Sleep(2 * time.Second)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			state, cookie, err := biliQRPoll(ctx, key)
 			cancel()
-			if err != nil {
-				// The network may come back: the next look asks again.
-				continue
-			}
 			var acc *biliAccount
-			if state == bilibili.QRConfirmed && cookie != "" {
-				bilibili.SetSession(cookie)
+			if err == nil && state == bilibili.QRConfirmed && cookie != "" {
+				// Fetch profile with the candidate cookie directly without
+				// mutating global session state until the main thread confirms
+				// this dialog generation is still active.
 				acc = &biliAccount{Cookie: cookie}
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				if got, nerr := biliNav(ctx); nerr == nil {
+				if got, nerr := biliNav(ctx, cookie); nerr == nil {
 					acc.Mid, acc.Name, acc.Face = got.Mid, got.Name, got.Face
 				}
 				cancel()
@@ -167,8 +171,13 @@ func (a *app) pollBiliLogin(gen int, key string) {
 			done := make(chan bool, 1)
 			a.post(func() {
 				l := &a.biliLogin
-				if gen != l.gen || !l.open {
+				if a.quitting || gen != l.gen || !l.open {
 					done <- true
+					return
+				}
+				if err != nil {
+					// Transient network error: keep polling while dialog stays open.
+					done <- false
 					return
 				}
 				l.status = state
@@ -182,10 +191,22 @@ func (a *app) pollBiliLogin(gen int, key string) {
 				}
 				done <- state == bilibili.QRExpired || l.finished
 			})
-			if <-done {
+			select {
+			case stop := <-done:
+				if stop {
+					return
+				}
+			case <-time.After(10 * time.Second):
+				// Window closed or stopped delivering main-thread callbacks.
 				return
 			}
 		}
+		a.post(func() {
+			l := &a.biliLogin
+			if !a.quitting && gen == l.gen && l.open && !l.finished {
+				l.status = bilibili.QRExpired
+			}
+		})
 	}()
 }
 
@@ -195,7 +216,7 @@ func (a *app) closeBiliLoginSoon(gen int) {
 	go func() {
 		time.Sleep(1200 * time.Millisecond)
 		a.post(func() {
-			if gen == a.biliLogin.gen {
+			if !a.quitting && gen == a.biliLogin.gen && a.biliLogin.open {
 				a.biliLogin.open = false
 				a.openBiliImport()
 			}
@@ -206,6 +227,7 @@ func (a *app) closeBiliLoginSoon(gen int) {
 // A biliImport is the account's collections as they are chosen from.
 type biliImport struct {
 	open    bool
+	gen     int
 	loading bool
 	folders []bilibili.FavFolder
 	busy    string // the collection being imported
@@ -219,7 +241,8 @@ func (a *app) openBiliImport() {
 		a.openBiliLogin()
 		return
 	}
-	a.biliImport = biliImport{open: true, loading: true}
+	gen := a.biliImport.gen + 1
+	a.biliImport = biliImport{open: true, gen: gen, loading: true}
 	acc := *a.biliAcc
 	go func() {
 		defer diag.Recover("bili-import")
@@ -227,6 +250,9 @@ func (a *app) openBiliImport() {
 		defer cancel()
 		folders, err := biliFavFolders(ctx, acc.Mid)
 		a.post(func() {
+			if gen != a.biliImport.gen {
+				return
+			}
 			a.biliImport.loading = false
 			if err != nil {
 				a.biliImport.err = biliMessage(err)
@@ -245,6 +271,7 @@ func (a *app) importBiliFolder(f bilibili.FavFolder) {
 	if a.biliImport.busy != "" {
 		return
 	}
+	gen := a.biliImport.gen
 	a.biliImport.busy = f.Name
 	a.redraw()
 	go func() {
@@ -258,6 +285,9 @@ func (a *app) importBiliFolder(f bilibili.FavFolder) {
 			cancel()
 			if err != nil {
 				a.post(func() {
+					if gen != a.biliImport.gen {
+						return
+					}
 					a.biliImport.busy = ""
 					a.biliImport.err = biliMessage(err)
 					a.redraw()
@@ -270,6 +300,9 @@ func (a *app) importBiliFolder(f bilibili.FavFolder) {
 			}
 		}
 		a.post(func() {
+			if gen != a.biliImport.gen {
+				return
+			}
 			a.biliImport.busy = ""
 			a.toast = a.keepBiliImport(f, videos)
 			a.redraw()
@@ -323,9 +356,10 @@ func (a *app) keepBiliImport(f bilibili.FavFolder, videos []bilibili.FavVideo) s
 // are followed on this machine alone.
 func (a *app) importBiliFollows() {
 	acc := a.biliAcc
-	if acc == nil {
+	if acc == nil || a.biliImport.busy != "" {
 		return
 	}
+	gen := a.biliImport.gen
 	a.biliImport.busy = "关注"
 	a.redraw()
 	go func() {
@@ -337,6 +371,9 @@ func (a *app) importBiliFollows() {
 			cancel()
 			if err != nil {
 				a.post(func() {
+					if gen != a.biliImport.gen {
+						return
+					}
 					a.biliImport.busy = ""
 					a.biliImport.err = biliMessage(err)
 					a.redraw()
@@ -349,6 +386,9 @@ func (a *app) importBiliFollows() {
 			}
 		}
 		a.post(func() {
+			if gen != a.biliImport.gen {
+				return
+			}
 			a.biliImport.busy = ""
 			added := a.keepBiliFollows(users)
 			a.toast = fmt.Sprintf("已导入 %d 位 UP 主", added)
@@ -363,6 +403,7 @@ func (a *app) importBiliFollows() {
 // keepBiliFollows adds the uploaders not followed yet, and returns how
 // many it added.
 func (a *app) keepBiliFollows(users []bilibili.User) int {
+	wasEmpty := len(a.follows) == 0
 	added := 0
 	for _, u := range users {
 		if u.Mid == 0 || a.followed(u.Mid) {
@@ -376,6 +417,9 @@ func (a *app) keepBiliFollows(users []bilibili.User) int {
 	if added > 0 {
 		if err := saveBiliFollows(a.follows); err != nil {
 			diag.Errorf("bili follows: %v", err)
+		}
+		if wasEmpty {
+			a.scheduleBiliPoll()
 		}
 	}
 	return added

@@ -106,6 +106,7 @@ type app struct {
 	biliBox     ui.Handle // the search field of the page, for its focus look
 	biliShown   string    // the query whose results the page lists
 	biliSources map[int64]biliSource
+	biliSeq     uint64
 	biliLoading bool
 	biliErr     string
 
@@ -116,6 +117,7 @@ type app struct {
 	biliFeed        []bilibili.Video
 	biliFeedTr      []netease.Track
 	biliNew         map[string]bool
+	biliNewMid      map[string]int64
 	biliNewNum      int
 	biliFeedErr     string
 	biliLoadingFeed bool
