@@ -325,10 +325,6 @@ func (a *app) load(r route) {
 		a.loadAlbum(r.id)
 	case pageUser:
 		a.loadUser(r.id)
-	case pagePodcast:
-		a.loadPodcast(r.id)
-	case pagePodcasts:
-		a.loadPodcastTab()
 	}
 }
 
@@ -731,10 +727,6 @@ func (a *app) content(c *ui.Context) {
 			a.collectedPage(c)
 		case pageUser:
 			a.userPage(c)
-		case pagePodcast:
-			a.podcastPage(c)
-		case pagePodcasts:
-			a.podcastsPage(c)
 		case pageLocal:
 			a.localPage(c)
 		case pageBili:
@@ -805,7 +797,7 @@ func (a *app) loadHome() {
 				if a.hasBlockedArtist(s) {
 					return true
 				}
-				if !options.ByDate || s.ProgramID != 0 || s.ID < 0 {
+				if !options.ByDate || s.ID < 0 {
 					return false
 				}
 				// An album still unknown after the batch gets a follow-up lookup.

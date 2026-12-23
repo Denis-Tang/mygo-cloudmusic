@@ -189,7 +189,6 @@ func (a *app) playReportTrack(tr report.TrackRank) {
 		}
 		track := netease.Track{
 			ID:        tr.TrackID,
-			ProgramID: tr.ProgramID,
 			Name:      tr.Name,
 			Artists:   artists,
 			Album:     netease.Album{Name: tr.Album, PicURL: tr.Cover},

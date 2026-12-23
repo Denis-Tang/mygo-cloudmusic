@@ -24,7 +24,6 @@ type Snapshot struct {
 	Source     string
 	TrackKey   string
 	TrackID    int64
-	ProgramID  int64
 	Name       string
 	Artists    []string
 	ArtistIDs  []int64
@@ -266,7 +265,6 @@ func (t *Tracker) flushCurrent() {
 		Source:     p.snap.Source,
 		TrackKey:   p.snap.TrackKey,
 		TrackID:    p.snap.TrackID,
-		ProgramID:  p.snap.ProgramID,
 		Name:       p.snap.Name,
 		Artists:    p.snap.Artists,
 		ArtistIDs:  p.snap.ArtistIDs,

@@ -131,7 +131,6 @@ internal/bilibili/     哔哩哔哩解析、字幕与账号/关注
 internal/local/        本地音乐扫描、标签与时长解析
 internal/player/       播放、解码、重采样与缓存
 internal/lyrics/       LRC / YRC 歌词解析
-internal/speech/       播客离线语音转写字幕
 internal/trackfilter/  AI 歌手识别与发行日期过滤
 internal/history/      纯本机听歌历史记录
 internal/report/       本机年度听歌报告统计
@@ -255,6 +254,5 @@ curl -s "http://127.0.0.1:$PORT/screenshot.png?token=$TOKEN" -o shot.png
 - [go-m4a](https://github.com/tphakala/go-m4a)（MIT）与 [go-aac](https://github.com/tphakala/go-aac)（LGPL-2.1-or-later）：M4A 容器的解析与 AAC 解码
 - [dhowden/tag](https://github.com/dhowden/tag)：本地音乐的标签与封面读取
 - [folia-major](https://github.com/chthollyphile/folia-major)：歌词动画效果的参考
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) 与 [Silero VAD](https://github.com/snakers4/silero-vad)：本机语音识别
 
 本项目与网易云音乐官方无关，音乐版权归各权利人所有。

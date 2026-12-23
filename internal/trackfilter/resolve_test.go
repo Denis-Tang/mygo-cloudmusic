@@ -35,11 +35,10 @@ func TestApplyCachedAIAndBlocklist(t *testing.T) {
 		{ID: 3, Album: netease.Album{ID: 3}, Artists: []netease.Artist{{ID: 10}}},
 		{ID: 4, Artists: []netease.Artist{{ID: 20}}},
 		{ID: 5, Artists: []netease.Artist{{ID: 30}}},
-		{ID: 6, ProgramID: 1, Artists: []netease.Artist{{ID: 20}, {ID: 10}}},
 		{ID: -7, Artists: []netease.Artist{{ID: 20}, {ID: 10}}},
 	}
 	kept := f.Apply(songs, Options{ByAI: true, Blocked: func(id int64) bool { return id == 20 }})
-	want := []netease.Track{songs[1], songs[4], songs[5], songs[6]}
+	want := []netease.Track{songs[1], songs[4], songs[5]}
 	if !slices.EqualFunc(kept, want, sameTrack) {
 		t.Fatalf("kept %v, want %v", kept, want)
 	}

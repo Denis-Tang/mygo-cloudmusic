@@ -24,7 +24,6 @@ const (
 type TrackRank struct {
 	TrackKey   string
 	TrackID    int64
-	ProgramID  int64
 	Source     string
 	Name       string
 	Artist     string
@@ -124,8 +123,8 @@ type Report struct {
 }
 
 // NetEaseTopTrackIDs returns up to limit unique NetEase song IDs from the
-// listener's top tracks (skipping local files, Bilibili items, and podcast
-// episodes) for creating an annual NetEase playlist.
+// listener's top tracks (skipping local files and Bilibili items) for creating
+// an annual NetEase playlist.
 func (r *Report) NetEaseTopTrackIDs(limit int) []int64 {
 	if r == nil || limit <= 0 {
 		return nil
@@ -137,7 +136,7 @@ func (r *Report) NetEaseTopTrackIDs(limit int) []int64 {
 	var ids []int64
 	seen := map[int64]bool{}
 	for _, tr := range r.TopTracks {
-		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 || tr.ProgramID > 0 {
+		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 {
 			continue
 		}
 		if seen[tr.TrackID] {
@@ -239,14 +238,13 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 		tr := tracks[ev.TrackKey]
 		if tr == nil {
 			tr = &TrackRank{
-				TrackKey:  ev.TrackKey,
-				TrackID:   ev.TrackID,
-				ProgramID: ev.ProgramID,
-				Source:    ev.Source,
-				Name:      ev.Name,
-				Artist:    ev.ArtistText(),
-				Album:     ev.Album,
-				Cover:     ev.Cover,
+				TrackKey: ev.TrackKey,
+				TrackID:  ev.TrackID,
+				Source:   ev.Source,
+				Name:     ev.Name,
+				Artist:   ev.ArtistText(),
+				Album:    ev.Album,
+				Cover:    ev.Cover,
 			}
 			tracks[ev.TrackKey] = tr
 		}
@@ -380,7 +378,7 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 	}
 
 	// Top tracks (display top 20, while keeping up to 100 eligible NetEase song
-	// IDs across the full ranking so local/Bilibili/podcast tracks never starve
+	// IDs across the full ranking so local/Bilibili tracks never starve
 	// annual playlist creation).
 	allTracks := make([]TrackRank, 0, len(tracks))
 	for _, tr := range tracks {
@@ -397,7 +395,7 @@ func Build(campaign Campaign, events []history.Event, loc *time.Location) Report
 	})
 	seenNetEase := make(map[int64]bool, 32)
 	for _, tr := range allTracks {
-		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 || tr.ProgramID > 0 {
+		if tr.Source != history.SourceNetEase || tr.TrackID <= 0 {
 			continue
 		}
 		if seenNetEase[tr.TrackID] {

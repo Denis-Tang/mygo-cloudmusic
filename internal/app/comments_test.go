@@ -37,41 +37,6 @@ func TestCommentCountHoldsWhileLoading(t *testing.T) {
 	}
 }
 
-// Now Playing shows an episode's comments, the episode's and not its
-// audio's, under a tab of their own beside what it is about, which stays
-// chosen as the frames go.
-func TestEpisodeComments(t *testing.T) {
-	asked := make(chan string, 4)
-	threadComments = func(thread string, offset, limit int) (*netease.Comments, error) {
-		asked <- thread
-		return &netease.Comments{}, nil
-	}
-	defer func() { threadComments = netease.ThreadComments }()
-	a := newTestApp()
-	a.settings = defaultSettings()
-	a.pl.Cue([]netease.Track{{ID: 13, Name: "第一期", ProgramID: 3, PodcastID: 5, Duration: 600000}})
-	a.pl.SetLyrics(nil)
-	a.nowPlaying = true
-	tt := ui.NewTester(a.view, 1200, 800)
-	tt.Advance(time.Second)
-	tt.Frame()
-	if thread := wait(t, asked, "the comments"); thread != "A_DJ_1_3" {
-		t.Fatalf("asked for the comments of %s", thread)
-	}
-	if a.npPane != paneProgram {
-		t.Fatalf("opened on pane %d", a.npPane)
-	}
-	// An episode's comments open beside what it is about, the drawers of
-	// its program, rather than the [...] of a song's.
-	a.npPane = paneComments
-	tt.Frame()
-	tt.Advance(time.Second)
-	tt.Frame()
-	if a.npPane != paneComments {
-		t.Errorf("on pane %d", a.npPane)
-	}
-}
-
 // 赞 on a comment likes it at once, counting the listener in where it is
 // hot and where it is latest, and asks NetEase to; again, it unlikes it.
 func TestLikeComment(t *testing.T) {

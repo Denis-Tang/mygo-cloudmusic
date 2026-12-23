@@ -38,24 +38,6 @@ func (a *app) queueState(tracks []netease.Track) (ours, playing bool) {
 	return true, a.pl.Playing()
 }
 
-// programQueueState reports whether programs is the currently loaded podcast
-// queue and whether playback is actively running.
-func (a *app) programQueueState(programs []netease.Program) (ours, playing bool) {
-	if a.pl.Current() == nil || len(programs) == 0 || a.pl.Radio() != "" {
-		return false, false
-	}
-	q := a.pl.Queue()
-	if len(q) != len(programs) {
-		return false, false
-	}
-	for i := range programs {
-		if q[i].ProgramID != programs[i].ID {
-			return false, false
-		}
-	}
-	return true, a.pl.Playing()
-}
-
 // randomPlayable picks a random playable track index from tracks. When at least
 // two tracks are playable and avoidID is non-zero, it excludes avoidID so
 // repeated shuffle clicks always jump to a different song.
@@ -99,8 +81,8 @@ func (a *app) playShuffled(tracks []netease.Track, ours bool, playAt func(start 
 }
 
 // collectionPlayButton is the primary Play / Playing / Pause / Resume pill
-// shared across playlist, daily recommendation, album, artist, Bilibili
-// playlist, and podcast headers.
+// shared across playlist, daily recommendation, album, artist, and Bilibili
+// playlist headers.
 func (a *app) collectionPlayButton(c *ui.Context, idleLabel string, ours, playing bool, onStart func()) {
 	p := a.pal
 	b := ui.ButtonBase(c).Height(40).PaddingX(18).Gap(8).Radius(radiusPill).AlignItems(ui.Center).Justify(ui.Center).TextColor(p.onAccent)

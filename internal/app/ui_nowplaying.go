@@ -254,31 +254,13 @@ func (a *app) npCoverOrigin(c *ui.Context) (float32, float32) {
 
 func (a *app) nowPlayingBody(c *ui.Context, body ui.Element, tr *netease.Track, tint, accent ui.Color, regions npRegionSet, w, h float32) {
 	a.commentsFor(tr)
-	// An episode has what it is about and its captions in place of
-	// lyrics; a song's lyrics hide until the picture or the bar asks.
-	switch program := tr.ProgramID != 0; {
-	case program && (a.npPane == paneLyrics || a.npPane == paneCover):
-		a.npPane = paneProgram
-		if a.captionsOn() {
-			a.npPane = paneCaptions
-		}
-	case program && a.npPane == paneCaptions && !a.captionsShown():
-		a.npPane = paneProgram
-	case !program && (a.npPane == paneProgram || a.npPane == paneCaptions):
-		a.npPane = paneCover
-	}
 	if a.npPane != paneQueue {
 		a.queueAt = -1
 	}
 	// A song's queue and comments are the bar's [...] panel: the pane that
 	// stands for them is the panel open, which its entry toggles, and a
-	// press outside it, or the escape key, closes. An episode has its
-	// program's drawers in their place.
-	if tr.ProgramID == 0 {
-		a.npDrawer.open = a.npPane == paneQueue || a.npPane == paneComments
-	} else {
-		a.npDrawer.open = false
-	}
+	// press outside it, or the escape key, closes.
+	a.npDrawer.open = a.npPane == paneQueue || a.npPane == paneComments
 	// The page itself: the cover, the words, the readers and drawers, and
 	// the bar. There is no other playing page's layout.
 	awake := a.npAwake(c)
@@ -288,28 +270,6 @@ func (a *app) nowPlayingBody(c *ui.Context, body ui.Element, tr *netease.Track, 
 	top := ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(topBar(c)).AlignItems(ui.Center).DragWindow()
 	if !awake {
 		top.Cursor(ui.CursorNone)
-	}
-}
-
-// paneButton is one of the buttons over the top of Now Playing, which open
-// a pane of it, or, paneCover, return to the cover: lit where shown, gone
-// in a pane's own view. Songs and episodes the icons differ of, and an
-// episode's buttons show when ok is set for: captions only once the model
-// is there, and its comments by its tab. The bar names one, over the
-// picture, as its icon alone, its name kept for the reader.
-func (a *app) paneButton(c *ui.Context, pane int, icon *ui.SVG, label string, ok bool, ink, soft ui.Color) {
-	if !ok {
-		return
-	}
-	at := a.npPane == pane
-	// The button's name names where it goes: the panes' names are other
-	// elements' too, as the song's menu's items are.
-	b := barButton(c, label, at, label+"面板", ink, soft)
-	b.Children(func() {
-		ui.Icon(c, icon).Size(18, 18)
-	})
-	if b.Clicked() {
-		a.choosePane(pane)
 	}
 }
 
@@ -370,8 +330,7 @@ func reveal(c *ui.Context, e ui.Element, shown bool) ui.Element {
 }
 
 // lyricsPaneChosen is the pane of lyrics the listener chose last: what
-// the app starts on, before the player is made. Now Playing shows an
-// episode's in place of either.
+// the app starts on, before the player is made.
 func (a *app) lyricsPaneChosen() int {
 	return paneCover
 }
@@ -383,8 +342,6 @@ const (
 	paneLyrics
 	paneQueue
 	paneComments
-	paneProgram
-	paneCaptions
 )
 
 // choosePane shows a pane of Now Playing, or, paneCover, the cover.
@@ -524,8 +481,8 @@ func lyricWordColor(ink ui.Color, word lyrics.Word, pos time.Duration, syncWords
 		return color, 0
 	}
 	if !syncWords {
-		// Keep the caption view's original cadence, also used while
-		// Now Playing waits for the audio clock to start.
+		// Use the fallback cadence while Now Playing waits for the
+		// audio clock to start.
 		return color, max(40*time.Millisecond, word.Start-pos)
 	}
 	// Alpha rounds to the nearest byte. The next boundary occurs half

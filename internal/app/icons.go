@@ -51,7 +51,6 @@ var (
 	iconHeart     = strokeIcon(`<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .6-4.5 2.1C10.5 3.6 9.3 3 7.5 3A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>`)
 	iconHeartFill = fillIcon(`<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .6-4.5 2.1C10.5 3.6 9.3 3 7.5 3A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/>`)
 	iconUser      = fillIcon(`<circle cx="12" cy="7.5" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0 .5.5 0 0 1-.5.5h-15a.5.5 0 0 1-.5-.5z"/>`)
-	iconPodcast   = mixedIcon(`<rect fill="currentColor" x="8.5" y="2.5" width="7" height="11.5" rx="3.5"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18.5 10.5v.5a6.5 6.5 0 0 1-13 0v-.5M12 17.5V21M8.5 21h7"/>`)
 	iconHeadset   = mixedIcon(`<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect fill="currentColor" x="2.5" y="12.5" width="4.5" height="7.5" rx="2"/><rect fill="currentColor" x="17" y="12.5" width="4.5" height="7.5" rx="2"/>`)
 )
 
@@ -73,8 +72,6 @@ var (
 	iconLink     = strokeIcon(`<path d="M10 13a4.8 4.8 0 0 0 7.2.5l2.8-2.8a4.8 4.8 0 0 0-6.8-6.8l-1.6 1.6"/><path d="M14 11a4.8 4.8 0 0 0-7.2-.5L4 13.3a4.8 4.8 0 0 0 6.8 6.8l1.6-1.6"/>`)
 	iconPencil   = fillIcon(`<path d="M15.18 5.42L16.95 3.66Q18.01 2.60 19.07 3.66L20.34 4.93Q21.40 5.99 20.34 7.05L18.58 8.82ZM13.56 7.05L16.95 10.44L9.60 17.80L4.89 19.74Q3.94 20.06 4.26 19.11L6.20 14.40Z"/>`)
 	iconCover    = fillIcon(`<path d="M5.5 3.5h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zm10 4a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5zM5.5 18.5h13l-3.8-4.5-2.3 2.5-3.4-4-3.5 6z"/>`)
-	iconInfo     = fillIcon(`<path d="M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm0 4.8a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm-1.1 4.2v5.2h2.2v-5.2h-2.2z"/>`)
-	iconCaptions = fillIcon(`<path d="M5 4.5h14a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 17V7A2.5 2.5 0 0 1 5 4.5zm1.5 6v2h5v-2h-5zm7 0v2h4v-2h-4zm-7 3.5v2h3.5v-2H6.5zm5 0v2h6v-2h-6z"/>`)
 	iconFull     = strokeIcon(`<path d="M8 3.5H5.5a2 2 0 0 0-2 2V8M16 3.5h2.5a2 2 0 0 1 2 2V8M8 20.5H5.5a2 2 0 0 1-2-2V16M16 20.5h2.5a2 2 0 0 0 2-2V16"/>`)
 )
 

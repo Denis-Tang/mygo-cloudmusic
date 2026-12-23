@@ -18,9 +18,8 @@ func TestBlockArtistInRecommendations(t *testing.T) {
 	a.pl.LocalOf = func(int64) (player.Local, bool) { return player.Local{File: missing, LRC: missing}, true }
 	song := netease.Track{ID: 1, Artists: []netease.Artist{{ID: 10}}}
 	other := netease.Track{ID: 2}
-	episode := netease.Track{ID: 3, ProgramID: 3, Artists: song.Artists}
 	local := netease.Track{ID: -4, Artists: song.Artists}
-	songs := []netease.Track{song, other, episode, local}
+	songs := []netease.Track{song, other, local}
 
 	a.daily = songs
 	a.pl.Cue([]netease.Track{song})
@@ -30,8 +29,8 @@ func TestBlockArtistInRecommendations(t *testing.T) {
 		t.Fatalf("daily %v, original %v, playing %v, blocked %v", a.daily, songs, a.pl.Current(), a.blocked(song))
 	}
 	a.pl.AttachRadio(fmRadio(netease.FMDefault), func(func([]netease.Track)) {})
-	if !a.blocked(song) || a.blocked(episode) || a.blocked(local) {
-		t.Fatal("FM should block the artist's songs and keep episodes and local tracks")
+	if !a.blocked(song) || a.blocked(local) {
+		t.Fatal("FM should block the artist's songs and keep local tracks")
 	}
 	a.playDaily(songs, 0)
 	if !a.blocked(song) || a.pl.Err() != "这首歌已被过滤" {

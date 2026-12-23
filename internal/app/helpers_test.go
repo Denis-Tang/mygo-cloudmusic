@@ -13,7 +13,7 @@ func newTestApp() *app {
 	a := &app{
 		playlists: map[int64]*netease.Playlist{}, loadingPl: map[int64]bool{}, plErr: map[int64]string{},
 		artists: map[int64]*artistData{}, albums: map[int64]*albumData{}, users: map[int64]*userData{},
-		podcasts: map[int64]*podcastData{}, podcastTab: &podcastTab{}, searches: map[route]*searchData{},
+		searches: map[route]*searchData{},
 		biliLocals: map[int64]player.Local{},
 		pubAsked:   map[int64]bool{},
 		filter: &trackfilter.Filter{

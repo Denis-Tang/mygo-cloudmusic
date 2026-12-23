@@ -160,10 +160,10 @@ func TestClassifyTrackBiliSlicesAndClearResetsTracker(t *testing.T) {
 		slice2ID: {Bvid: "BV1live", CID: 2001},
 	}
 
-	_, kPage1, _, _, _, _ := a.classifyTrack(&netease.Track{ID: page1ID, Name: "P1"})
-	_, kPage2, _, _, _, _ := a.classifyTrack(&netease.Track{ID: page2ID, Name: "P2"})
-	_, kSlice1, _, _, _, _ := a.classifyTrack(&netease.Track{ID: slice1ID, Name: "S1"})
-	_, kSlice2, _, _, _, _ := a.classifyTrack(&netease.Track{ID: slice2ID, Name: "S2"})
+	_, kPage1, _, _, _ := a.classifyTrack(&netease.Track{ID: page1ID, Name: "P1"})
+	_, kPage2, _, _, _ := a.classifyTrack(&netease.Track{ID: page2ID, Name: "P2"})
+	_, kSlice1, _, _, _ := a.classifyTrack(&netease.Track{ID: slice1ID, Name: "S1"})
+	_, kSlice2, _, _, _ := a.classifyTrack(&netease.Track{ID: slice2ID, Name: "S2"})
 
 	if kPage1 == kPage2 {
 		t.Fatalf("multi-part Bilibili pages collided on TrackKey %q", kPage1)

@@ -162,7 +162,7 @@ func BenchmarkBuild20k(b *testing.B) {
 	}
 }
 
-// NetEaseTopTrackIDs scans beyond TopTracks[:20] so local/Bilibili/podcast heavy
+// NetEaseTopTrackIDs scans beyond TopTracks[:20] so local/Bilibili-heavy
 // listeners still get their NetEase annual playlist, and albums with the same
 // AlbumID aggregate together even when track artists differ.
 func TestNetEaseTopTrackIDsBeyondTop20AndAlbumID(t *testing.T) {

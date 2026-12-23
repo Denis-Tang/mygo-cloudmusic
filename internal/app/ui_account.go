@@ -68,7 +68,6 @@ func (a *app) signedIn(prof *netease.Profile) {
 	a.profile = prof
 	a.accountReady = true
 	a.mine, a.saved, a.recPlaylists, a.liked = nil, nil, nil, nil
-	a.likedPrograms, a.askedPrograms = nil, nil
 	a.syncTaskbar()
 	// Playback picks up where it was left, once the session that lets
 	// the listener play their songs is back.
@@ -78,8 +77,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	// again.
 	a.playlists = map[int64]*netease.Playlist{}
 	a.plErr = map[int64]string{}
-	a.artists, a.albums, a.users, a.podcasts = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}, map[int64]*podcastData{}
-	a.podcastTab = &podcastTab{}
+	a.artists, a.albums, a.users = map[int64]*artistData{}, map[int64]*albumData{}, map[int64]*userData{}
 	a.searches = map[route]*searchData{}
 	a.load(a.route)
 	a.loadHome()
