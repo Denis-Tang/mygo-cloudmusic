@@ -12,11 +12,19 @@ import 'sheet.dart';
 
 /// Room the bars over the page's bottom take.
 class BarRoom extends InheritedWidget {
-  const BarRoom({super.key, required this.bottom, required super.child});
+  const BarRoom({super.key, required this.bottom, required this.sidebar, this.unfold, required super.child});
   final double bottom;
-  static double of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<BarRoom>()?.bottom ?? 0;
+
+  /// Whether the sidebar shows, which has the settings.
+  final bool sidebar;
+
+  /// Brings the folded sidebar back.
+  final VoidCallback? unfold;
+
+  static BarRoom? at(BuildContext context) => context.dependOnInheritedWidgetOfExactType<BarRoom>();
+  static double of(BuildContext context) => at(context)?.bottom ?? 0;
   @override
-  bool updateShouldNotify(BarRoom old) => old.bottom != bottom;
+  bool updateShouldNotify(BarRoom old) => old.bottom != bottom || old.sidebar != sidebar || (old.unfold == null) != (unfold == null);
 }
 
 /// A page with Apple's large title, which shrinks into the bar as it scrolls.
@@ -29,14 +37,25 @@ class Page extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
+    final look = Look.of(context), unfold = BarRoom.at(context)?.unfold;
     return CupertinoPageScaffold(
       backgroundColor: look.bg,
       child: CustomScrollView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        // Rows are made well before they show.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(500),
         slivers: [
           CupertinoSliverNavigationBar(
+            leading: unfold == null
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (Navigator.canPop(context)) IconTap(CupertinoIcons.back, label: '返回', size: 26, color: look.accent, onTap: () => Navigator.maybePop(context)),
+                      IconTap(CupertinoIcons.sidebar_left, label: '展开侧栏', size: 21, color: look.muted, onTap: unfold),
+                    ],
+                  ),
             largeTitle: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             trailing: trailing,
             backgroundColor: look.bg.withValues(alpha: 0.8),
@@ -237,6 +256,8 @@ Widget grid(List<Tile> tiles) => SliverPadding(
         itemCount: tiles.length,
         itemBuilder: (context, i) {
           final t = tiles[i], look = Look.of(context);
+          // Once a row, for the two after it and the two before.
+          if (i % n == 0) readyCovers(context, [for (final near in tiles.skip(math.max(0, i - n * 2)).take(n * 5)) near.cover], w);
           return Pressable(
             label: t.sub.isEmpty ? t.name : '${t.name}，${t.sub}',
             onTap: () => open(context, t.page),
@@ -321,7 +342,8 @@ Widget loaded<T>(Loader<T> from, Widget Function(T) show) => from.data != null
       )
     : loading();
 
-Widget settingsButton(BuildContext context) => IconTap(CupertinoIcons.gear, label: '设置', color: Look.of(context).accent, onTap: () => open(context, const SettingsPage()));
+/// The way to the settings where no sidebar has it: there is one at a time.
+Widget? settingsButton(BuildContext context) => BarRoom.at(context)?.sidebar ?? false ? null : IconTap(CupertinoIcons.gear, label: '设置', color: Look.of(context).accent, onTap: showSettings);
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});

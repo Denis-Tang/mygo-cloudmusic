@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
 
 import 'motion.dart';
 
@@ -11,55 +13,169 @@ String sized(String url, int px) => url.isEmpty ? '' : '$url?param=${px}y$px';
 /// Sizes NetEase is asked for, few so that lists and cards share pictures.
 int coverSize(double points, double ratio) {
   final px = points * ratio;
-  return px <= 160
-      ? 160
-      : px <= 360
-      ? 360
-      : 800;
+  for (final size in const [160, 360, 480]) {
+    if (px <= size) return size;
+  }
+  return 800;
 }
 
-class Cover extends StatelessWidget {
+/// A cover from the device, or else from NetEase and then kept there.
+class CoverImage extends ImageProvider<CoverImage> {
+  const CoverImage(this.url);
+  final String url;
+
+  @override
+  Future<CoverImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(CoverImage key, ImageDecoderCallback decode) => OneFrameImageStreamCompleter(_load(decode));
+
+  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+    final codec = await decode(await ui.ImmutableBuffer.fromUint8List(await _bytes(url)));
+    final image = (await codec.getNextFrame()).image;
+    codec.dispose();
+    return ImageInfo(image: image);
+  }
+
+  @override
+  bool operator ==(Object other) => other is CoverImage && other.url == url;
+  @override
+  int get hashCode => url.hashCode;
+}
+
+/// Readies covers about to scroll into view, as Apple's lists prepare cells
+/// before they show. Not while they fly past, which nobody sees.
+void readyCovers(BuildContext context, Iterable<String> urls, double size) {
+  if (Scrollable.recommendDeferredLoadingForContext(context)) return;
+  final px = coverSize(size, MediaQuery.devicePixelRatioOf(context));
+  for (final url in urls) {
+    if (url.isEmpty) continue;
+    final image = CoverImage(sized(url, px));
+    if (imageCache.containsKey(image)) continue;
+    final stream = image.resolve(ImageConfiguration.empty);
+    late final ImageStreamListener done;
+    done = ImageStreamListener((info, _) {
+      info.dispose();
+      stream.removeListener(done);
+    }, onError: (_, _) => stream.removeListener(done));
+    stream.addListener(done);
+  }
+}
+
+/// A picture in Apple's rounded square. It is painted in one go: a clip and a
+/// fading layer for each made a grid's frames late as it scrolled.
+class Cover extends StatefulWidget {
   const Cover(this.url, {super.key, required this.size, this.radius = radiusCover});
   final String url;
   final double size, radius;
 
   @override
+  State<Cover> createState() => _CoverState();
+}
+
+class _CoverState extends State<Cover> with SingleTickerProviderStateMixin {
+  late final _near = DisposableBuildContext<_CoverState>(this);
+  late final _fade = AnimationController(vsync: this, duration: const Duration(milliseconds: 180), value: 1);
+  late final _listener = ImageStreamListener(_show, onError: _fail);
+  ImageStream? _stream;
+  ImageInfo? _info;
+  CoverImage? _asked;
+  bool _none = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ask();
+  }
+
+  @override
+  void didUpdateWidget(Cover old) {
+    super.didUpdateWidget(old);
+    _ask();
+  }
+
+  void _ask() {
+    final url = widget.url.isEmpty ? '' : sized(widget.url, coverSize(widget.size, MediaQuery.devicePixelRatioOf(context)));
+    if (url == _asked?.url) return;
+    _stream?.removeListener(_listener);
+    _stream = null;
+    _asked = CoverImage(url);
+    _none = url.isEmpty;
+    if (_none) {
+      _info?.dispose();
+      _info = null;
+      return;
+    }
+    _stream = ScrollAwareImageProvider<CoverImage>(context: _near, imageProvider: _asked!).resolve(ImageConfiguration.empty)..addListener(_listener);
+  }
+
+  void _show(ImageInfo info, bool sync) {
+    // One already there gives way at once: only an empty square fades.
+    if (_info == null && !sync) _fade.forward(from: 0);
+    _info?.dispose();
+    _info = info;
+    _none = false;
+    if (mounted && !sync) setState(() {});
+  }
+
+  void _fail(Object e, StackTrace? _) {
+    debugPrint('cover: $e');
+    if (mounted) setState(() => _none = _info == null);
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _info?.dispose();
+    _near.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final empty = ColoredBox(
-      color: Color.alphaBlend(look.press, look.panel),
-      child: Center(
-        child: Icon(CupertinoIcons.music_note, size: size * 0.32, color: look.faint),
-      ),
-    );
-    return ClipPath(
-      clipper: ShapeBorderClipper(shape: corners(radius)),
+    return CustomPaint(
+      painter: _CoverPainter(_info?.image, _fade, widget.radius, Color.alphaBlend(look.press, look.panel)),
       child: SizedBox.square(
-        dimension: size,
-        child: url.isEmpty
-            ? empty
-            : Image.network(
-                sized(url, coverSize(size, MediaQuery.devicePixelRatioOf(context))),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                excludeFromSemantics: true,
-                errorBuilder: (_, e, _) {
-                  debugPrint('cover: $e');
-                  return empty;
-                },
-                frameBuilder: (_, child, frame, sync) => sync
-                    ? child
-                    : Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          empty,
-                          AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 220), child: child),
-                        ],
-                      ),
-              ),
+        dimension: widget.size,
+        child: _none
+            ? Center(
+                child: Icon(CupertinoIcons.music_note, size: widget.size * 0.32, color: look.faint),
+              )
+            : null,
       ),
     );
   }
+}
+
+class _CoverPainter extends CustomPainter {
+  _CoverPainter(this.image, this.fade, this.radius, this.empty) : super(repaint: fade);
+  final ui.Image? image;
+  final Animation<double> fade;
+  final double radius;
+  final Color empty;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = RSuperellipse.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    final image = this.image;
+    if (image == null || fade.value < 1) canvas.drawRSuperellipse(shape, Paint()..color = empty);
+    if (image == null) return;
+    final k = math.max(size.width / image.width, size.height / image.height);
+    final m = Matrix4.identity()
+      ..translateByDouble((size.width - image.width * k) / 2, (size.height - image.height * k) / 2, 0, 1)
+      ..scaleByDouble(k, k, 1, 1);
+    canvas.drawRSuperellipse(
+      shape,
+      Paint()
+        ..color = Color.fromRGBO(0, 0, 0, fade.value)
+        ..shader = ui.ImageShader(image, TileMode.clamp, TileMode.clamp, m.storage, filterQuality: FilterQuality.medium),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CoverPainter old) => old.image != image || old.radius != radius || old.empty != empty;
 }
 
 final _tints = <String, Future<Color>>{};
@@ -138,12 +254,50 @@ Future<ui.Image> _mist(String url) async {
   return image;
 }
 
-final _http = HttpClient();
+final _http = HttpClient()..maxConnectionsPerHost = 6;
+
+/// Where covers stay on the device. The system may empty it.
+final _kept = Directory('${Directory.systemTemp.path}/covers');
 
 Future<Uint8List> _bytes(String url) async {
-  final res = await (await _http.getUrl(Uri.parse(url))).close();
+  final uri = Uri.parse(url);
+  final file = File('${_kept.path}/${uri.pathSegments.join('_')}_${uri.query}'.replaceAll(RegExp(r'[=?&%]'), '_'));
+  try {
+    final had = await file.readAsBytes();
+    if (had.isNotEmpty) return had;
+  } on FileSystemException {
+    // Not kept yet.
+  }
+  final res = await (await _http.getUrl(uri)).close();
   if (res.statusCode != 200) throw HttpException('${res.statusCode}');
   final out = BytesBuilder(copy: false);
   await res.forEach(out.add);
-  return out.takeBytes();
+  final got = out.takeBytes();
+  _keep(file, got).ignore();
+  return got;
+}
+
+/// Written aside and then named, so that half a cover is never read.
+Future<void> _keep(File file, Uint8List bytes) async {
+  await _kept.create(recursive: true);
+  final part = File('${file.path}.${bytes.hashCode}.part');
+  await part.writeAsBytes(bytes);
+  await part.rename(file.path);
+}
+
+/// Lets the oldest covers go once they take more than [most] bytes.
+Future<void> trimCovers([int most = 200 << 20]) async {
+  if (!await _kept.exists()) return;
+  final all = <(File, FileStat)>[];
+  await for (final f in _kept.list()) {
+    if (f is File) all.add((f, await f.stat()));
+  }
+  var size = all.fold(0, (n, f) => n + f.$2.size);
+  if (size <= most) return;
+  all.sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
+  for (final (f, stat) in all) {
+    if (size <= most * 0.8) break;
+    await f.delete();
+    size -= stat.size;
+  }
 }

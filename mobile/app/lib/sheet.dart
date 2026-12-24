@@ -15,12 +15,16 @@ void Function(Widget page) goTo = (_) {};
 
 /// Shows [builder]'s panel from the bottom. It is opaque, where the system's
 /// blurs what is behind it: over the lyrics that took longer than a frame.
-Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder, {double width = 480}) => Navigator.of(context, rootNavigator: true).push(_SheetRoute<T>(builder, width));
+///
+/// A [form] holds more than a few lines: on a tablet it is a card amid the
+/// screen, as an iPad's settings are.
+Future<T?> showSheet<T>(BuildContext context, WidgetBuilder builder, {double width = 480, bool form = false}) => Navigator.of(context, rootNavigator: true).push(_SheetRoute<T>(builder, width, form));
 
 class _SheetRoute<T> extends PopupRoute<T> {
-  _SheetRoute(this.builder, this.width);
+  _SheetRoute(this.builder, this.width, this.form);
   final WidgetBuilder builder;
   final double width;
+  final bool form;
 
   @override
   Color get barrierColor => const Color(0x73000000);
@@ -35,26 +39,31 @@ class _SheetRoute<T> extends PopupRoute<T> {
   Simulation createSimulation({required bool forward}) => SpringSimulation(spring(forward ? 400 : 320, 0), controller!.value, forward ? 1 : 0, controller!.velocity, snapToEnd: true);
 
   @override
-  Widget buildPage(BuildContext context, Animation<double> a, Animation<double> b) => Align(
-    alignment: Alignment.bottomCenter,
-    child: AnimatedPadding(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
-      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 24, bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: width),
-        child: SlideTransition(
-          position: a.drive(Tween(begin: const Offset(0, 1), end: Offset.zero)),
-          child: RepaintBoundary(
-            child: _Panel(
-              route: this,
-              child: Builder(builder: builder),
+  Widget buildPage(BuildContext context, Animation<double> a, Animation<double> b) {
+    final size = MediaQuery.sizeOf(context);
+    final card = form && size.width >= 600 && size.height >= 500;
+    return Align(
+      alignment: card ? Alignment.center : Alignment.bottomCenter,
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 24, bottom: MediaQuery.viewInsetsOf(context).bottom + (card ? 40 : 0)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width, maxHeight: card ? 820 : double.infinity),
+          child: SlideTransition(
+            position: a.drive(Tween(begin: Offset(0, card ? 1.3 : 1), end: Offset.zero)),
+            child: RepaintBoundary(
+              child: _Panel(
+                route: this,
+                card: card,
+                child: Builder(builder: builder),
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   void _drag(double part) => controller!.value -= part;
 
@@ -66,8 +75,9 @@ class _SheetRoute<T> extends PopupRoute<T> {
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.route, required this.child});
+  const _Panel({required this.route, required this.card, required this.child});
   final _SheetRoute route;
+  final bool card;
   final Widget child;
 
   @override
@@ -85,7 +95,7 @@ class _Panel extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           decoration: ShapeDecoration(
             color: look.panel,
-            shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(radiusPanel))),
+            shape: card ? corners(radiusPanel) : const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(radiusPanel))),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,

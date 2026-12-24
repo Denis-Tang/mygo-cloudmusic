@@ -1,6 +1,7 @@
 package com.denistang.mygomusic
 
 import android.content.ComponentName
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -26,6 +27,26 @@ class MainActivity : FlutterActivity() {
     private var events: EventChannel.EventSink? = null
     private var watched: Player? = null
     private val waiting = ArrayList<(PlaybackService?) -> Unit>()
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        quicken()
+    }
+
+    /**
+     * Asks for the screen's highest rate up to 120 Hz, as iPads scroll at.
+     * Huawei's HarmonyOS 4 holds music apps to 60 whatever they ask, but for a
+     * few it names (agp_config.xml).
+     */
+    @Suppress("DEPRECATION")
+    private fun quicken() {
+        val screen = windowManager.defaultDisplay
+        val now = screen.mode
+        val best = screen.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight && it.refreshRate < 121 }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.also { it.preferredDisplayModeId = best.modeId }
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)

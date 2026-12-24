@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <application
         android:allowBackup="false"
+        android:appCategory="audio"
         android:resizeableActivity="true"
         android:label="云音乐"
         android:name="${applicationName}"

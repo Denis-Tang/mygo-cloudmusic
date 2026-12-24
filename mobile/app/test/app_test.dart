@@ -8,6 +8,7 @@ import 'package:mygomusic/cover.dart';
 import 'package:mygomusic/library.dart';
 import 'package:mygomusic/main.dart';
 import 'package:mygomusic/now_playing.dart';
+import 'package:mygomusic/settings_page.dart';
 
 final calls = <MethodCall>[];
 
@@ -397,6 +398,29 @@ void main() {
     expect(asked.lastWhere((a) => a.$1 == 'daily').$2, {'byDate': true, 'byAI': false});
     settings.set('byAI', true);
     await t.pumpAndSettle();
+  });
+
+  // There is one way to the settings upright, on its side and with the
+  // sidebar folded, where there were two; and turning the tablet with them
+  // open keeps them.
+  testWidgets('settings are found once and stay as the tablet turns', (t) async {
+    const upright = Size(826, 1239), side = Size(1239, 826);
+    await start(t, upright);
+    expect(label('设置').hitTestable(), findsOneWidget);
+    t.view.physicalSize = side;
+    await t.pumpAndSettle();
+    expect(label('设置').hitTestable(), findsOneWidget);
+    await t.tap(label('收起侧栏'));
+    await t.pumpAndSettle();
+    await t.tap(label('设置').hitTestable());
+    await t.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    t.view.physicalSize = upright;
+    await t.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    await t.tap(label('关闭').last);
+    await t.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsNothing);
   });
 
   // Nothing overflows on phones and tablets, upright, sideways or split,

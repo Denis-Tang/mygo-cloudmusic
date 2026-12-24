@@ -27,6 +27,9 @@ void main() {
   HttpOverrides.global = _Browser();
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // Some 120 covers of a grid stay ready; the rest are read from the device.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 110 << 20;
+  Timer(const Duration(seconds: 20), () => trimCovers().ignore());
   settings.load();
   session.load();
   runApp(const MusicApp());
@@ -271,6 +274,8 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
                       child: below(
                         BarRoom(
                           bottom: room,
+                          sidebar: wide && _sidebar,
+                          unfold: wide && !_sidebar ? () => setState(() => _sidebar = true) : null,
                           child: NotificationListener<ScrollUpdateNotification>(
                             onNotification: wide ? null : _scrolled,
                             child: Stack(
@@ -294,12 +299,6 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
                       ),
                     ),
                     if (wide) _sidebarPanel(look, pad),
-                    if (wide && !_sidebar)
-                      Positioned(
-                        left: 8,
-                        top: pad.top,
-                        child: IconTap(CupertinoIcons.sidebar_left, label: '展开侧栏', size: 21, color: look.muted, onTap: () => setState(() => _sidebar = true)),
-                      ),
                     Positioned.fill(
                       child: AnimatedBuilder(animation: Listenable.merge([_open, _fold]), builder: (context, _) => _bars(context, box.biggest, pad, wide, left, look, has)),
                     ),
@@ -320,65 +319,68 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
     top: 0,
     bottom: 0,
     width: _side,
-    child: Container(
-      color: look.panel,
-      padding: EdgeInsets.fromLTRB(12, pad.top + 16, 12, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 12, bottom: 14),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '云音乐',
-                    style: TextStyle(color: look.text, fontSize: 24, fontWeight: FontWeight.w700),
+    child: ExcludeSemantics(
+      excluding: !_sidebar,
+      child: Container(
+        color: look.panel,
+        padding: EdgeInsets.fromLTRB(12, pad.top + 16, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 12, bottom: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '云音乐',
+                      style: TextStyle(color: look.text, fontSize: 24, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconTap(CupertinoIcons.sidebar_left, label: '收起侧栏', size: 21, color: look.muted, onTap: () => setState(() => _sidebar = false)),
+                ],
+              ),
+            ),
+            for (var i = 0; i < _tabs.length; i++)
+              Pressable(
+                label: _tabs[i].$2,
+                selected: i == _tab,
+                onTap: () => _select(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  height: 46,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: ShapeDecoration(color: i == _tab ? look.press : look.press.withValues(alpha: 0), shape: corners(radiusCover)),
+                  child: Row(
+                    children: [
+                      Icon(_tabs[i].$1, size: 20, color: i == _tab ? look.accent : look.muted),
+                      const SizedBox(width: 12),
+                      Text(
+                        _tabs[i].$2,
+                        style: TextStyle(color: look.text, fontSize: 16, fontWeight: i == _tab ? FontWeight.w600 : FontWeight.w400),
+                      ),
+                    ],
                   ),
                 ),
-                IconTap(CupertinoIcons.sidebar_left, label: '收起侧栏', size: 21, color: look.muted, onTap: () => setState(() => _sidebar = false)),
-              ],
-            ),
-          ),
-          for (var i = 0; i < _tabs.length; i++)
+              ),
+            const Spacer(),
             Pressable(
-              label: _tabs[i].$2,
-              selected: i == _tab,
-              onTap: () => _select(i),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
+              label: '设置',
+              onTap: showSettings,
+              child: SizedBox(
                 height: 46,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: ShapeDecoration(color: i == _tab ? look.press : look.press.withValues(alpha: 0), shape: corners(radiusCover)),
                 child: Row(
                   children: [
-                    Icon(_tabs[i].$1, size: 20, color: i == _tab ? look.accent : look.muted),
                     const SizedBox(width: 12),
-                    Text(
-                      _tabs[i].$2,
-                      style: TextStyle(color: look.text, fontSize: 16, fontWeight: i == _tab ? FontWeight.w600 : FontWeight.w400),
-                    ),
+                    Icon(CupertinoIcons.gear, size: 20, color: look.muted),
+                    const SizedBox(width: 12),
+                    Text('设置', style: TextStyle(color: look.text, fontSize: 16)),
                   ],
                 ),
               ),
             ),
-          const Spacer(),
-          Pressable(
-            label: '设置',
-            onTap: () => goTo(const SettingsPage()),
-            child: SizedBox(
-              height: 46,
-              child: Row(
-                children: [
-                  const SizedBox(width: 12),
-                  Icon(CupertinoIcons.gear, size: 20, color: look.muted),
-                  const SizedBox(width: 12),
-                  Text('设置', style: TextStyle(color: look.text, fontSize: 16)),
-                ],
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
