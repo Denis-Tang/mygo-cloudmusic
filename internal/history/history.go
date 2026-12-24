@@ -76,7 +76,7 @@ type Stats struct {
 // (plays-YYYY.jsonl) in dir. An empty dir creates a no-op store for tests.
 type Store struct {
 	dir string
-	mu  sync.Mutex
+	mu  sync.RWMutex
 }
 
 // NewStore opens a local history store in dir.
@@ -142,8 +142,8 @@ func (s *Store) LoadRange(from, to time.Time) ([]Event, error) {
 	if s == nil || s.dir == "" {
 		return nil, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	files, err := s.shardFiles()
 	if err != nil {
@@ -201,8 +201,8 @@ func (s *Store) Stats() (Stats, error) {
 	if s == nil || s.dir == "" {
 		return Stats{}, nil
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 
 	files, err := s.shardFiles()
 	if err != nil {

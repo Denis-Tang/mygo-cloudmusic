@@ -113,7 +113,7 @@ func (a *app) collectionPlayButton(c *ui.Context, idleLabel string, ours, playin
 		fill = p.accent.Mix(ui.RGB(255, 255, 255), 0.10)
 		rim = white.Alpha(0.28)
 	case ours && playing:
-		fill = p.accent.Mix(ui.RGB(0, 0, 0), 0.08)
+		fill = p.accentPressed()
 		rim = white.Alpha(0.22)
 	case hovered:
 		fill = p.accent.Mix(ui.RGB(255, 255, 255), 0.12)
@@ -201,7 +201,7 @@ func (a *app) collectionShuffleButton(c *ui.Context, ours bool, onShuffle func()
 		}
 		fill = p.accent.Alpha(alpha).Over(p.bg)
 		border = p.accent.Alpha(0.62)
-		fg = p.accent
+		fg = p.accentLabel()
 	case active:
 		alpha := float32(0.12)
 		if p.dark {
@@ -209,7 +209,7 @@ func (a *app) collectionShuffleButton(c *ui.Context, ours bool, onShuffle func()
 		}
 		fill = p.accent.Alpha(alpha).Over(p.bg)
 		border = p.accent.Alpha(0.42)
-		fg = p.accent
+		fg = p.accentLabel()
 	case hovered:
 		fill = p.press.Alpha(0.75).Over(p.bg)
 		border = p.faint.Alpha(0.28)

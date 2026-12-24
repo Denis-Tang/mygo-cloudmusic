@@ -32,11 +32,14 @@ var (
 	logoWarm          = ui.Hex("#E39B64")
 )
 
-// sidebarLogoColor returns the sidebar logo's tint along its slow breath
-// between the original gold and warm amber-gold.
-func sidebarLogoColor(now time.Time, still bool) ui.Color {
+// The original gold breathes toward amber; custom colors stay in their own hue.
+func sidebarLogoColor(now time.Time, still bool, tint ui.Color) ui.Color {
+	end, rest := tint.Mix(white, 0.26), tint
+	if tint == logoGold {
+		end, rest = logoWarm, logoWarm
+	}
 	if still {
-		return logoWarm
+		return rest
 	}
 	rem := now.UnixNano() % int64(logoBreathPeriod)
 	if rem < 0 {
@@ -44,7 +47,7 @@ func sidebarLogoColor(now time.Time, still bool) ui.Color {
 	}
 	phase := float64(rem) / float64(logoBreathPeriod)
 	t := float32(0.5 - 0.5*math.Cos(phase*2*math.Pi))
-	return logoGold.Mix(logoWarm, t)
+	return tint.Mix(end, t)
 }
 
 // suggestState is what a search may be after, as its query is typed.
@@ -169,11 +172,11 @@ func (a *app) searchField(c *ui.Context) {
 		hoverGlow := field.AnimateTo("hover-glow", b2f(hovered && !focused), ui.Animation{Duration: 240 * time.Millisecond})
 		focusVis := field.AnimateTo("focus-vis", b2f(focused), ui.Animation{Duration: 180 * time.Millisecond})
 
-		glowTint := logoGold.Mix(white, 0.35)
+		glowTint := p.accent.Mix(white, 0.2)
 		hoverBg := ui.RGBA(255, 255, 255, 0.09)
 		hoverBorder := glowTint.Alpha(0.18 + 0.22*breath)
 		if !p.dark {
-			glowTint = p.accent.Mix(logoWarm, 0.5)
+			glowTint = p.accent
 			hoverBg = ui.RGBA(255, 255, 255, 0.78)
 			hoverBorder = glowTint.Alpha(0.18 + 0.20*breath)
 		}
@@ -248,39 +251,45 @@ func (a *app) searchField(c *ui.Context) {
 					row.Background(row.AnimateColor("bg", rg, hoverFade))
 					return row
 				}
+				_, winH := c.Size()
+				maxH := max(float32(180), min(float32(440), winH-topBar(c)-72))
 				if q == "" {
 					panel.Label("搜索历史")
 					ui.Row(c).Padding(2, 4, 2, 10).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, "搜索历史").FontSize(sideFont(12)).TextColor(p.muted).Grow(1)
 						iconButton(c.Key("clear"), iconTrash, 14, p.muted, "清空搜索历史").KeepFocus().OnClick(a.clearSearchHistory)
 					})
-					for _, h := range a.settings.SearchHistory {
-						option("history:"+h, h).Children(func() {
-							ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
-							ui.Text(c, h).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
-						})
-					}
+					ui.Scroll(c.Key("suggest-scroll")).MaxHeight(maxH).Children(func() {
+						for _, h := range a.settings.SearchHistory {
+							option("history:"+h, h).Children(func() {
+								ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
+								ui.Text(c, h).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
+							})
+						}
+					})
 					return
 				}
 				panel.Label("搜索建议")
-				// The query first, which Enter searches as typed.
-				option("query", "搜索 "+q).Children(func() {
-					ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
-					ui.Text(c, "搜索 "+q).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
-				})
-				if s.query == q {
-					for _, sg := range s.items {
-						option(sg.key, sg.kind+"："+sg.name).Children(func() {
-							ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-								ui.Text(c, sg.name).FontSize(sideFont(13)).SingleLine()
-								if sg.detail != "" {
-									ui.Text(c, sg.detail).FontSize(sideFont(11.5)).TextColor(p.muted).SingleLine()
-								}
+				ui.Scroll(c.Key("suggest-scroll")).MaxHeight(maxH).Children(func() {
+					// The query first, which Enter searches as typed.
+					option("query", "搜索 "+q).Children(func() {
+						ui.Icon(c, iconSearch).Size(15, 15).TextColor(p.muted)
+						ui.Text(c, "搜索 "+q).FontSize(sideFont(13)).SingleLine().Shrink(1).MinWidth(0)
+					})
+					if s.query == q {
+						for _, sg := range s.items {
+							option(sg.key, sg.kind+"："+sg.name).Children(func() {
+								ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
+									ui.Text(c, sg.name).FontSize(sideFont(13)).SingleLine()
+									if sg.detail != "" {
+										ui.Text(c, sg.detail).FontSize(sideFont(11.5)).TextColor(p.muted).SingleLine()
+									}
+								})
+								ui.Text(c, sg.kind).FontSize(sideFont(11.5)).TextColor(p.faint)
 							})
-							ui.Text(c, sg.kind).FontSize(sideFont(11.5)).TextColor(p.faint)
-						})
+						}
 					}
-				}
+				})
 			})
 			if key, ok := cb.Chosen(); ok {
 				cb.SetOpen(false)
@@ -300,11 +309,16 @@ func (a *app) sidebarToggle(c *ui.Context) {
 		label = "收起侧栏"
 	}
 	still := c.Preferences().ReduceMotion
+	tint := a.settings.iconTint(c.Theme().Dark)
+	logo := iconLogo
+	if a.settings.ClassicIcon {
+		logo = iconClassicLogo
+	}
 	ui.Box(c.Key("sidebar-toggle")).Absolute().Left(sidebarLogoLeft).Top(sidebarPad).Size(sidebarLogoWidth, topBarHeight).Center().Children(func() {
 		b := roundButton(c, 14, a.pal.text, label)
 		b.Children(func() {
 			ui.Box(c).Size(22, 22).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Icon(iconLogo, r, sidebarLogoColor(p.Now(), still))
+				p.Icon(logo, r, sidebarLogoColor(p.Now(), still, tint))
 				if !still {
 					p.After(logoBreathStep)
 				}

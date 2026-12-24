@@ -119,9 +119,9 @@ func quietUnder(e ui.Element, dim float32) ui.Element {
 }
 
 // quietCard shows the hot comment kept, top down the pane, as far in as
-// dim.
-func (a *app) quietCard(c *ui.Context, dim, top float32) {
-	a.hotCard(c, dim, 22, func(card ui.Element) { card.Absolute().Top(top).Left(0).Right(24) })
+// dim, using ink adapted to the backdrop behind it.
+func (a *app) quietCard(c *ui.Context, dim, top float32, ink ui.Color) {
+	a.hotCard(c, dim, 22, ink, func(card ui.Element) { card.Absolute().Top(top).Left(0).Right(24) })
 }
 
 // stageQuiet shows the hot comment kept in the middle of the stage, w
@@ -131,16 +131,19 @@ func (a *app) stageQuiet(c *ui.Context, dim, f, w float32) {
 		return
 	}
 	ui.Column(c.Key("quiet-stage")).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().PassThrough().Children(func() {
-		a.hotCard(c, dim, min(34, max(24, f*0.55)), func(card ui.Element) { card.Width(min(760, w*0.6)) })
+		a.hotCard(c, dim, min(34, max(24, f*0.55)), white, func(card ui.Element) { card.Width(min(760, w*0.6)) })
 	})
 }
 
 // hotCard shows the hot comment kept, its words at size, as far in as dim;
 // place puts it where it goes.
-func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) {
+func (a *app) hotCard(c *ui.Context, dim, size float32, ink ui.Color, place func(ui.Element)) {
 	cm := a.quiet.cm
 	if dim <= 0.01 || cm == nil {
 		return
+	}
+	if ink == (ui.Color{}) {
+		ink = white
 	}
 	card := ui.ButtonBase(c.Key("quiet")).Column().AlignItems(ui.Start).
 		Padding(16, 12).Gap(14).Radius(radiusCard).FocusRing(false).Label("查看评论")
@@ -154,19 +157,19 @@ func (a *app) hotCard(c *ui.Context, dim, size float32, place func(ui.Element)) 
 	in := card.AnimateTo("in", 1, ui.Animation{Spring: ui.SpringOptions{Duration: 700 * time.Millisecond, Bounce: 0.1}})
 	card.Opacity(min(dim, max(0, in))).Translate(0, (1-in)*16)
 	if card.Hovered() {
-		card.Background(white.Alpha(0.06))
+		card.Background(ink.Alpha(0.06))
 	}
 	card.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(white.Alpha(0.64)).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(ink.Alpha(0.64)).Children(func() {
 			ui.Icon(c, iconComment).Size(14, 14)
 			ui.Text(c, "热评").FontSize(15).FontWeight(700).LetterSpacing(0.6)
 		})
-		ui.Text(c, cm.Content).FontSize(size).FontWeight(600).LineHeight(1.5).TextColor(white).MaxLines(6)
+		ui.Text(c, cm.Content).FontSize(size).FontWeight(600).LineHeight(1.5).TextColor(ink).MaxLines(6)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			a.avatar(c, cm.User.AvatarURL, 22, white.Alpha(0.1))
-			ui.Text(c, cm.User.Nickname).FontSize(16).TextColor(white.Alpha(0.82)).SingleLine().Shrink(1).MinWidth(0)
+			a.avatar(c, cm.User.AvatarURL, 22, ink.Alpha(0.1))
+			ui.Text(c, cm.User.Nickname).FontSize(16).TextColor(ink.Alpha(0.82)).SingleLine().Shrink(1).MinWidth(0)
 			if cm.LikedCount > 0 {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, 0, 6).TextColor(white.Alpha(0.64)).Children(func() {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Margin(0, 0, 0, 6).TextColor(ink.Alpha(0.64)).Children(func() {
 					ui.Icon(c, iconThumb).Size(13, 13)
 					ui.Text(c, count(cm.LikedCount)).FontSize(14).FontFeatures("tnum")
 				})

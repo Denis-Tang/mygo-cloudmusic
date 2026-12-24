@@ -45,6 +45,23 @@ func TestParseYRC(t *testing.T) {
 	}
 }
 
+// YRC words containing literal parentheses (such as ad-libs or backing vocals)
+// used to be dropped because the parser stopped at the first "(".
+func TestParseYRCPreservesParentheses(t *testing.T) {
+	yrc := "[1000,3000](1000,800,0)Hello (1800,1200,0)(Ooh)(3000,500,0)!\r\n"
+	lines := Build("", "", yrc)
+	if len(lines) != 1 {
+		t.Fatalf("got %d lines: %+v", len(lines), lines)
+	}
+	l := lines[0]
+	if l.Text != "Hello (Ooh)!" {
+		t.Fatalf("Text = %q, want %q", l.Text, "Hello (Ooh)!")
+	}
+	if len(l.Words) != 3 || l.Words[1].Text != "(Ooh)" || l.Words[1].Start != 1800*time.Millisecond || l.Words[2].Text != "!" {
+		t.Fatalf("Words = %+v", l.Words)
+	}
+}
+
 func TestSpreadWords(t *testing.T) {
 	w := SpreadWords("我爱 you all", 0, 10*time.Second)
 	got := []string{}

@@ -1,4 +1,4 @@
-# MyGo 云音乐
+# <img src="resources/icon.png" width="40" height="40" align="absmiddle" alt=""> MyGo 云音乐
 
 > 一款精简的第三方网易云音乐桌面客户端，让听歌更专注。
 
@@ -117,6 +117,13 @@ MyGo 云音乐是一款面向 Windows 和 Linux 的第三方网易云音乐客�
 
 在设置中点击“检查更新”，或开启自动检查更新和自动下载安装。也可以从 [GitHub Releases](https://github.com/Denis-Tang/mygo-cloudmusic/releases/latest) 下载最新安装包。
 
+<details>
+<summary>预览新版更新窗口</summary>
+
+![更新窗口示例：标题旁显示版本变化，右上角的还原号与声波在下载时显示进度](docs/images/update-window.png)
+
+</details>
+
 ## Architecture | 技术架构
 
 使用 Go 和 [MyGo](https://github.com/egoist/mygo) 构建原生桌面界面，不使用 WebView。播放器负责音频解码、缓存和播放；网易云音乐接口提供登录、歌曲和推荐等数据。安装包和签名更新包通过 GitHub Releases 分发。
@@ -124,14 +131,21 @@ MyGo 云音乐是一款面向 Windows 和 Linux 的第三方网易云音乐客�
 ## Project Structure | 项目结构
 
 ```text
-main.go             程序入口
-internal/app/       界面与交互
-internal/netease/   网易云音乐接口
-internal/player/    播放、解码与缓存
-internal/lyrics/    歌词解析
-internal/history/   纯本机听歌历史记录
-internal/report/    本机年度听歌报告统计
-docs/               界面预览与说明
+main.go                程序入口
+internal/app/          界面与交互
+internal/netease/      网易云音乐接口
+internal/bilibili/     哔哩哔哩解析、字幕与账号/关注
+internal/local/        本地音乐扫描、标签与时长解析
+internal/player/       播放、解码、重采样与缓存
+internal/lyrics/       LRC / YRC 歌词解析
+internal/speech/       播客离线语音转写字幕
+internal/trackfilter/  AI 歌手识别与发行日期过滤
+internal/history/      纯本机听歌历史记录
+internal/report/       本机年度听歌报告统计
+internal/control/      本机调试控制 HTTP 接口
+internal/diag/         日志与崩溃记录
+scripts/               构建、调试与 GPU 局部重绘补丁脚本
+docs/                  界面预览与说明
 ```
 
 ## Configuration | 配置说明
@@ -140,7 +154,10 @@ docs/               界面预览与说明
 
 | 设置项 | 作用 |
 | --- | --- |
-| 外观 | 跟随系统，或选择浅色、深色主题 |
+| 界面 → 主题外观 | 跟随系统，或选择浅色、深色主题 |
+| 界面 → 主题色 | 选择柔和的低饱和配色，或切回经典红。导航、选中标记与光效随之变化 |
+| 界面 → 应用图标 | 新安装默认使用暖金还原号，从旧版升级保留经典唱片。已选过的图标和颜色不会重置 |
+| 界面 → 图标颜色 | 默认暖金，也可从主题色板中独立选色。左上角保留呼吸效果，运行中的应用图标和托盘使用静态颜色 |
 | 歌单封面背景 | 开关歌单、每日推荐与专辑页顶部的柔和虚化封面背景 |
 | 滚动顶栏样式 | 在「渐进雾幕」与「液态玻璃浮岛」两种滚动顶栏风格间切换 |
 | AI 歌曲过滤 | 智能识别并拦截每日推荐与私人 FM 中的批量 AI 歌手，支持恢复已屏蔽歌手 |
@@ -203,7 +220,7 @@ go vet ./...           # 检查 Go 代码
 
 例如：
 
-`scripts/debug.ps1` 会用这两个变量启动 `build/release-local` 里的程序，打印控制地址和令牌；程序退出后把退出码写进 `logs/exit.log`，并列出最近的崩溃文件。加 `-Visible` 显示窗口，加 `-Restart` 退出后自动重启。
+`scripts/debug.ps1` 会用这两个变量启动 `build/windows-amd64` 里的程序，打印控制地址和令牌；程序退出后把退出码写进 `logs/exit.log`，并列出最近的崩溃文件。加 `-Visible` 显示窗口，加 `-Restart` 退出后自动重启。
 
 ```bash
 TOKEN=$(jq -r .token "$APPDATA/MyGo 云音乐/control.json")

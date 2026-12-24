@@ -49,7 +49,7 @@ func (a *app) albumTime(id int64) (int64, bool) {
 					delete(a.pubAsked, id)
 					return
 				}
-				if t <= 0 {
+				if t == 0 {
 					return
 				}
 				store.SetAlbumTime(id, t)
@@ -82,14 +82,18 @@ func (a *app) blocked(t netease.Track) bool {
 		radio = a.restoringRadio
 	}
 	inFM := strings.HasPrefix(radio, "fm:")
-	if inFM || a.queueIsDaily() {
+	inDaily := a.queueIsDaily()
+	if inFM || inDaily {
 		if a.hasBlockedArtist(t) || (a.settings.FilterAI && a.filter.IsAI(t)) {
 			return true
 		}
 	}
 	enabled := a.settings.FilterOther
-	if inFM {
+	switch {
+	case inFM:
 		enabled = a.settings.FilterFM
+	case inDaily:
+		enabled = a.settings.FilterDaily
 	}
 	if !enabled {
 		return false

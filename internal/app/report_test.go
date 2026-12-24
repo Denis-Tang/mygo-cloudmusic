@@ -448,3 +448,64 @@ func TestAnnualReportVisualAuditFrames(t *testing.T) {
 		save(sc.name, tt)
 	}
 }
+
+// Creating the annual playlist keeps Liked Songs at index 0, and playing a
+// local track from the report matches its exact metadata key before falling back
+// to title alone.
+func TestReportPlaylistOrderAndExactLocalMatch(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.profile = &netease.Profile{UserID: 7, Nickname: "Test"}
+	a.mine = []netease.Playlist{
+		{ID: 1, Name: "我喜欢的音乐", SpecialType: 5},
+		{ID: 2, Name: "旧歌单"},
+	}
+	loc := time.FixedZone("CST", 8*3600)
+	camp := *report.LatestCampaign(loc)
+	rep := report.Build(camp, []history.Event{{
+		StartedAt:  time.Date(2026, 6, 1, 20, 0, 0, 0, loc).UnixMilli(),
+		ListenedMs: 180000,
+		Source:     history.SourceNetEase,
+		TrackKey:   "netease:555",
+		TrackID:    555,
+		Name:       "Track 555",
+	}}, loc)
+	a.reportData = &rep
+
+	oldCreate, oldAdd := createPlaylist, addToPlaylist
+	createPlaylist = func(name string) (*netease.Playlist, error) {
+		return &netease.Playlist{ID: 99, Name: name}, nil
+	}
+	addToPlaylist = func(pid int64, ids ...int64) error { return nil }
+	defer func() {
+		createPlaylist = oldCreate
+		addToPlaylist = oldAdd
+	}()
+
+	done := make(chan struct{}, 1)
+	a.post = func(fn func()) { fn(); done <- struct{}{} }
+	a.createReportPlaylist()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for createReportPlaylist")
+	}
+	if len(a.mine) != 3 || a.mine[0].SpecialType != 5 || a.mine[1].ID != 99 {
+		t.Fatalf("mine order = %+v, want Liked Songs at 0 and annual playlist 99 at 1", a.mine)
+	}
+
+	// Two local songs share the same title "晴天" with different artists/durations.
+	a.locals = []netease.Track{
+		{ID: -10, Name: "晴天", Artists: []netease.Artist{{Name: "翻唱"}}, Duration: 180000},
+		{ID: -20, Name: "晴天", Artists: []netease.Artist{{Name: "周杰伦"}}, Duration: 269000},
+	}
+	a.playReportTrack(report.TrackRank{
+		Source:   history.SourceLocal,
+		TrackKey: history.LocalTrackKey("晴天", "周杰伦", 269000),
+		Name:     "晴天",
+		Artist:   "周杰伦",
+	})
+	if cur := a.pl.Current(); cur == nil || cur.ID != -20 {
+		t.Fatalf("played local track = %+v, want exact match ID -20", cur)
+	}
+}

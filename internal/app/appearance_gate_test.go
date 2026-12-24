@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -14,6 +15,57 @@ import (
 
 	"netease-music-mygo/internal/netease"
 )
+
+// Icon and accent choices take effect independently and survive a settings reload.
+func TestAppearanceIconAndAccent(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
+	a.appearanceOpen = true
+	tt := ui.NewTester(a.view, 880, 580)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	saved := func() settings {
+		t.Helper()
+		data, err := os.ReadFile(a.settings.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := defaultSettings()
+		if err := json.Unmarshal(data, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	click("经典唱片")
+	before := a.pal.accent
+	click("图标颜色：" + accentOptionFor("blue").label)
+	if a.pal.accent != before || a.settings.iconTint(false) != accentOptionFor("blue").light {
+		t.Fatal("icon picker did not change the icon independently of the theme")
+	}
+	click("主题色：" + accentOptionFor("sage").label)
+	if a.pal.accent == before || !a.settings.ClassicIcon {
+		t.Fatal("accent did not change live or reset the classic icon")
+	}
+	if s := saved(); !s.ClassicIcon || s.AccentColor != "sage" || s.IconColor != "blue" {
+		t.Fatal("classic icon, icon color and accent did not persist together")
+	}
+	click("还原号")
+	if s := saved(); s.ClassicIcon || s.AccentColor != "sage" || s.IconColor != "blue" {
+		t.Fatal("switching back to the natural sign lost a color choice")
+	}
+	click("图标颜色：暖金")
+	if s := saved(); s.iconTint(true) != logoGold || s.AccentColor != "sage" {
+		t.Fatal("restoring gold changed the theme or failed to persist")
+	}
+}
 
 // The dedicated "界面" entry sits alongside 我的主页, 设置… and 退出登录 in the
 // account menu, opens a standalone dialog isolated from Settings, guards

@@ -57,3 +57,25 @@ func TestSpaceAfterOpeningNowPlaying(t *testing.T) {
 		t.Error("Space did not play again")
 	}
 }
+
+// Pressing Space while a dialog (such as playlist rename or annual report) is
+// open does not toggle audio playback.
+func TestSpaceDoesNotTogglePlayInModal(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.pl.Cue([]netease.Track{{ID: 7, Name: "宝船", Duration: 200000}})
+	out := audio.NewPlayer(&silence{})
+	out.SetVolume(0)
+	out.Play()
+	a.pl.Attach(out)
+	defer out.Close()
+
+	a.naming = nameDialog{open: true}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	tt.Key(0, ui.KeySpace)
+	tt.Frame()
+	if !a.pl.Playing() {
+		t.Fatal("Space paused playback while rename dialog was open")
+	}
+}

@@ -60,3 +60,26 @@ func TestDailyPlayingFollowsTheQueue(t *testing.T) {
 		t.Fatal("a different queue was marked daily")
 	}
 }
+
+// Daily recommendation playback checks FilterDaily for the publish-date cutoff
+// instead of falling through to FilterOther.
+func TestBlockedUsesFilterDailyForDailyQueue(t *testing.T) {
+	a := newTestApp()
+	a.filter.Store.SetAlbumTime(50, blockCutoff.UnixMilli())
+	song := netease.Track{ID: 1, Album: netease.Album{ID: 50}}
+	a.daily = []netease.Track{song}
+	a.pl.Cue(a.daily)
+	a.dailyQueue = []int64{1}
+
+	a.settings.FilterDaily = true
+	a.settings.FilterOther = false
+	if !a.blocked(song) {
+		t.Fatal("daily queue song was not blocked when FilterDaily=true and FilterOther=false")
+	}
+
+	a.settings.FilterDaily = false
+	a.settings.FilterOther = true
+	if a.blocked(song) {
+		t.Fatal("daily queue song was blocked by FilterOther even though FilterDaily=false")
+	}
+}

@@ -4,10 +4,14 @@ go 1.27.3
 
 tool github.com/egoist/mygo/cmd/mygo
 
+// Local frontend adapter for the pinned MyGo updater's session API.
+replace github.com/egoist/mygo/plugins/updater/cloudmusic => ./internal/updatefront
+
 require (
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v0.7.1-0.20261027023711-da3657e7f86a
+	github.com/egoist/mygo/plugins/updater/cloudmusic v0.0.0
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/mewkiz/flac v1.0.14
 	github.com/tphakala/go-aac v0.7.1

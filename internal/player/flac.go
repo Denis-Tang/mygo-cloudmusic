@@ -150,7 +150,7 @@ func (s *flacStream) decode(f *frame.Frame) {
 // until one is found less than a second before it.
 func (s *flacStream) SetPosition(target int64) error {
 	total := int64(s.info.NSamples)
-	size := s.dl.size
+	size := s.dl.totalSize()
 	if size <= 0 {
 		size = s.dl.waitFor(math.MaxInt64)
 	}
@@ -183,6 +183,9 @@ func (s *flacStream) frameAfter(off, end int64) (int64, int64, bool) {
 			return 0, 0, false
 		}
 		b := w.at(off, 2)
+		if len(b) < 2 {
+			return 0, 0, false
+		}
 		if b[0] != 0xff || b[1]&0xfe != 0xf8 {
 			continue
 		}
@@ -205,6 +208,12 @@ func (s *flacStream) frameAt(off int64) (at int64, ok bool) {
 	f, err := s.parse(bufio.NewReaderSize(&downloadReader{d: s.dl, pos: off}, 16<<10))
 	if err != nil || f.Channels.Count() != int(s.info.NChannels) {
 		return 0, false
+	}
+	// For fixed-blocksize streams, the final frame often carries a shorter
+	// BlockSize than StreamInfo.BlockSizeMin, so mewkiz/flac's SampleNumber()
+	// (f.Num * f.BlockSize) understates its true sample offset.
+	if f.HasFixedBlockSize && s.info.BlockSizeMin > 0 && s.info.BlockSizeMin == s.info.BlockSizeMax {
+		return int64(f.Num) * int64(s.info.BlockSizeMin), true
 	}
 	return int64(f.SampleNumber()), true
 }

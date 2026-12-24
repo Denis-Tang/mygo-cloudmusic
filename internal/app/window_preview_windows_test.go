@@ -21,6 +21,13 @@ import (
 const winPreviewHelperEnv = "NM_TEST_WIN_PREVIEW_HELPER"
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv("NM_TEST_HOME_COVERS"); dir != "" {
+		if err := runNativeHome(dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv(winPreviewHelperEnv) == "1" {
 		os.Exit(runWindowsNativePreviewHelper())
 	}

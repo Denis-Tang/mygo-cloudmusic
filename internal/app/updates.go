@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
+	"github.com/egoist/mygo/plugins/updater/cloudmusic"
 )
 
 // The update plugin's check and preferences, which tests swap: they don't
@@ -43,7 +43,10 @@ const (
 // and then every hour, and offers it in an update window of native UI, in
 // Chinese. It must run before App.Run.
 func (a *app) useUpdater() {
-	mygo.Use(native.New(updater.Options{Language: "zh-Hans"}))
+	mygo.Use(updatefront.New(updater.Options{
+		Language: "zh-Hans",
+		Strings:  map[string]updater.Strings{"zh-Hans": updateCopy},
+	}, a.openUpdateWindow))
 	a.updates = true
 	// A check or an answer in the update window changes what the settings
 	// show.
@@ -55,11 +58,14 @@ func (a *app) useUpdater() {
 // checkUpdates looks for a newer version now, and again every updateEvery,
 // for the hint the account row shows while there is one.
 func (a *app) checkUpdates() {
+	if a.quitting {
+		return
+	}
 	a.checkedAt = time.Now()
 	a.fetchUpdate()
 	time.AfterFunc(updateEvery, func() {
 		mygo.RunOnMain(func() {
-			if a.win != nil {
+			if a.win != nil && !a.quitting {
 				a.checkUpdates()
 			}
 		})
@@ -70,7 +76,7 @@ func (a *app) checkUpdates() {
 // already known, or the feed was asked within updateLeast: an app left open
 // hears of a version sooner than the next updateEvery.
 func (a *app) checkUpdatesSoon() {
-	if !updateDue(a.checkedAt, a.update != nil, time.Now()) {
+	if a.quitting || !updateDue(a.checkedAt, a.update != nil, time.Now()) {
 		return
 	}
 	a.checkedAt = time.Now()
@@ -93,6 +99,9 @@ func (a *app) fetchUpdate() {
 			return
 		}
 		a.post(func() {
+			if a.quitting {
+				return
+			}
 			a.update = up
 		})
 	}()

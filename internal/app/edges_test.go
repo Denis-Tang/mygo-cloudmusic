@@ -360,3 +360,93 @@ func TestTopEdgeVisualAuditFrames(t *testing.T) {
 	tt.Frame()
 	save("settings-top-edge", tt.Image())
 }
+
+// Opening a trackRows page does not flash scrollY=260 on the first frame
+// before startMark has measured bounds.
+func TestTrackRowsFirstFrameDoesNotFlashScrollY(t *testing.T) {
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.playlists[7] = playTracks(30)
+	a.route = route{page: pagePlaylist, id: 7}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if a.scrollY != 0 || a.underTop {
+		t.Fatalf("first frame flashed scrolled state: scrollY=%v underTop=%v", a.scrollY, a.underTop)
+	}
+}
+
+// Opening 我的收藏 while signed out skips NetEase's CollectedAlbums API and
+// offers a working sign-in button instead of showing a network error.
+func TestCollectedPageSignedOutSkipsAPIAndOffersLogin(t *testing.T) {
+	oldCollected, oldQR := collectedAlbums, qrKey
+	defer func() { collectedAlbums, qrKey = oldCollected, oldQR }()
+	apiCalled := false
+	collectedAlbums = func() ([]netease.AlbumProfile, error) {
+		apiCalled = true
+		return nil, nil
+	}
+	qrKey = func() (string, error) { return "test-key", nil }
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.route = route{page: pageCollected}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	if apiCalled {
+		t.Fatal("collectedPage called CollectedAlbums while signed out")
+	}
+	if err := tt.Click("扫码登录"); err != nil {
+		t.Fatalf("signed-out collected page missing 扫码登录 button: %v", err)
+	}
+	tt.Frame()
+	if !a.login.open {
+		t.Fatal("clicking 扫码登录 on collected page did not open login dialog")
+	}
+}
+
+// Settings renders duplicate local folder basenames without key collision and
+// clicking 扫码登录 with a nil window does not panic.
+func TestSettingsDuplicateLocalFoldersAndLoginNoPanic(t *testing.T) {
+	oldQR := qrKey
+	defer func() { qrKey = oldQR }()
+	qrKey = func() (string, error) { return "test-key", nil }
+
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.settings.LocalFolders = []string{"/tmp/a/Music", "/tmp/b/Music"}
+	a.settingsOpen = true
+	tt := ui.NewTester(a.settingsView, 560, 1400)
+	tt.Frame()
+	if err := tt.Click("移除文件夹：/tmp/b/Music"); err != nil {
+		t.Fatalf("second duplicate-basename local folder button missing: %v", err)
+	}
+	tt.Frame()
+	if len(a.settings.LocalFolders) != 1 || a.settings.LocalFolders[0] != "/tmp/a/Music" {
+		t.Fatalf("LocalFolders = %v, want [/tmp/a/Music]", a.settings.LocalFolders)
+	}
+	// Scroll down to the account group and click 扫码登录 with a.win == nil.
+	tt.Scroll(280, 700, 0, 1600)
+	tt.Frame()
+	if err := tt.Click("扫码登录"); err != nil {
+		t.Fatalf("Settings login button missing: %v", err)
+	}
+	if !a.login.open || a.settingsOpen {
+		t.Fatalf("after clicking Settings login: login.open=%v settingsOpen=%v", a.login.open, a.settingsOpen)
+	}
+}
+
+// Rendering the search page before searchData entries exist does not panic.
+func TestSearchPageNilDataDoesNotPanic(t *testing.T) {
+	oldSearch := searchResults
+	defer func() { searchResults = oldSearch }()
+	searchResults = func(string, netease.SearchType, int, int) (netease.SearchResult, error) {
+		return netease.SearchResult{}, nil
+	}
+	a := newTestApp()
+	a.settings = defaultSettings()
+	a.route = route{page: pageSearch, query: "空数据", kind: 0}
+	tt := ui.NewTester(a.view, 1200, 800)
+	tt.Frame()
+	a.route = route{page: pageSearch, query: "空数据", kind: netease.SearchSongs}
+	tt.Frame()
+}

@@ -41,6 +41,9 @@ func (a *app) loadLiked(uid int64) {
 // and then with NetEase, which may refuse: the heart goes back then. Signed
 // out, it asks the listener to sign in.
 func (a *app) toggleLike(tr *netease.Track) {
+	if tr == nil || (tr.ID <= 0 && tr.ProgramID == 0) {
+		return
+	}
 	if a.profile == nil {
 		a.showMain()
 		a.openLogin()
@@ -107,7 +110,7 @@ func (a *app) isLiked(tr *netease.Track) bool {
 // keyboard (⌘D), which shows no heart: a toast says which it did.
 func (a *app) likeCurrent() {
 	tr := a.pl.Current()
-	if tr == nil {
+	if tr == nil || (tr.ID <= 0 && tr.ProgramID == 0) {
 		return
 	}
 	a.toggleLike(tr)
@@ -186,17 +189,17 @@ func (a *app) programLikesAnswered(uid int64, asked []int64, liked map[int64]boo
 	}
 }
 
-// likeButton is a heart that likes tr: filled in red once liked. Liking
+// likeButton is a heart that likes tr: filled with the accent once liked. Liking
 // pops it in on a spring while a ring swells around it and confetti flies
 // out; unliking lets it give a little.
-func (a *app) likeButton(c *ui.Context, tr *netease.Track, size float32, color ui.Color) ui.Element {
+func (a *app) likeButton(c *ui.Context, tr *netease.Track, size float32, color, accent ui.Color) ui.Element {
 	if tr.ProgramID != 0 {
 		a.askProgramLikes([]int64{tr.ProgramID})
 	}
 	liked := a.isLiked(tr)
 	icon, label := iconHeart, "喜欢"
 	if liked {
-		icon, color, label = iconHeartFill, a.pal.accent, "取消喜欢"
+		icon, color, label = iconHeartFill, accent, "取消喜欢"
 	}
 	// The burst goes on a wrapper, which the heart's pop does not scale.
 	wrap := ui.Box(c).Center()
@@ -217,7 +220,7 @@ func (a *app) likeButton(c *ui.Context, tr *netease.Track, size float32, color u
 		a.toggleLike(tr)
 	}
 	if !burst.IsZero() {
-		start, accent := *burst, a.pal.accent
+		start := *burst
 		wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if drawBurst(p, r, size, p.Now().Sub(start), accent) {
 				p.AnimationFrame()
@@ -225,12 +228,6 @@ func (a *app) likeButton(c *ui.Context, tr *netease.Track, size float32, color u
 		})
 	}
 	return wrap
-}
-
-// burstColors are the confetti's colors, around the heart's red.
-var burstColors = []ui.Color{
-	ui.Hex("#ff4d6d"), ui.Hex("#ff9f1c"), ui.Hex("#ffd166"),
-	ui.Hex("#c77dff"), ui.Hex("#4cc9f0"), ui.Hex("#ff70a6"),
 }
 
 const burstTime = 750 * time.Millisecond
@@ -272,7 +269,7 @@ func drawBurst(p *ui.Painter, r ui.Rect, size float32, elapsed time.Duration, ac
 			angle := (float64(i)/n + float64(ring)*0.5/n - 0.25) * 2 * math.Pi
 			x := cx + dist*float32(math.Cos(angle))
 			y := cy + dist*float32(math.Sin(angle))
-			color := burstColors[(i+ring*3)%len(burstColors)].Alpha(alpha)
+			color := accent.Mix(white, float32((i+ring*3)%5)*0.12).Alpha(alpha)
 			p.Fill(ui.Rect{X: x - dot, Y: y - dot, W: 2 * dot, H: 2 * dot}, color, dot)
 		}
 	}

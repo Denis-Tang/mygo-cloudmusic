@@ -324,7 +324,7 @@ func (a *app) coverFill(c *ui.Context, url string, px int, radius float32) {
 // opening it.
 func (a *app) coverPlayButton(c *ui.Context, shown bool, play func()) {
 	b := ui.ButtonBase(c.Key("play")).Absolute().Bottom(10).Right(10).Size(38, 38).Radius(radiusPill).Center().
-		Background(a.pal.accent).TextColor(ui.RGB(255, 255, 255)).Label("播放").FocusRing(false).
+		Background(a.pal.accent).TextColor(a.pal.onAccent).Label("播放").FocusRing(false).
 		Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.3))
 	pose := ui.Pose{Fade: 1, Scale: 0.8, Y: 6}
 	if shown || b.Hovered() {
@@ -473,13 +473,15 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 	// An album's page has no column of the album its songs are on.
 	wide := w-a.sidebarWidth() > 820 && a.route.page != pageAlbum
 	top, bottom := a.insets(c)
-	// Rows out of view are not built, their marks with them: a list
-	// scrolled away from its start or end has content under the bars.
-	a.underTop = true
-	a.scrollY = 260
+	// Rows out of view are not built, their marks with them: only mark the
+	// header as scrolled past when the list built rows and omitted row 0,
+	// avoiding a first-frame flash before startMark has measured bounds.
+	builtAny, seenStart := false, false
 	rows := len(tracks) + 1 + len(footer)
 	ui.List(c.Key(keyOf(a.route)), &a.trackList, rows, func(i int) {
+		builtAny = true
 		if i == 0 {
+			seenStart = true
 			ui.Column(c).PaddingX(12).Children(func() {
 				a.startMark(c)
 				header(c)
@@ -492,6 +494,10 @@ func (a *app) trackRows(c *ui.Context, tracks []netease.Track, covers bool, head
 		}
 		a.trackRow(c, tracks, i-1, covers, wide, pid, cur)
 	}).Grow(1).Padding(top+pageGap, a.pagePadX(c)-12, bottom+32, a.pagePadX(c)-12).ScrollbarInsets(top, 0, bottom, 0)
+	if builtAny && !seenStart {
+		a.underTop = true
+		a.scrollY = 260
+	}
 }
 
 // trackRow renders a single track entry for both virtualized track lists and
@@ -572,7 +578,7 @@ func (a *app) trackRow(c *ui.Context, tracks []netease.Track, i int, covers, wid
 		if tr.ID > 0 {
 			ui.Box(c).Size(32, 32).Center().Children(func() {
 				if a.liked[tr.ID] || hovered {
-					a.likeButton(c.Key("like"), tr, 18, p.faint).Transition(ui.ElementTransition{
+					a.likeButton(c.Key("like"), tr, 18, p.faint, p.accent).Transition(ui.ElementTransition{
 						Duration: 140 * time.Millisecond,
 						Colors:   true,
 						Enter:    &ui.Motion{Scale: 0.85},

@@ -90,6 +90,7 @@ type app struct {
 	biliHits     []bilibili.Video
 	biliFilter   int64 // the uploader whose playlists the page lists
 	biliBuilding map[string]bool
+	biliSlicing  map[int64]bool
 	biliVideos   map[int64]bilibili.Video
 	biliRemotes  map[int64]player.Remote
 	// biliLocals are the video's stretches kept on this machine, which play
@@ -106,6 +107,7 @@ type app struct {
 	biliBox     ui.Handle // the search field of the page, for its focus look
 	biliShown   string    // the query whose results the page lists
 	biliSources map[int64]biliSource
+	biliSeq     uint64
 	biliLoading bool
 	biliErr     string
 
@@ -116,6 +118,7 @@ type app struct {
 	biliFeed        []bilibili.Video
 	biliFeedTr      []netease.Track
 	biliNew         map[string]bool
+	biliNewMid      map[string]int64
 	biliNewNum      int
 	biliFeedErr     string
 	biliLoadingFeed bool
@@ -297,6 +300,7 @@ type app struct {
 	post func(func())
 
 	restoringRadio string
+	accountReady   bool   // account lookup finished, including signed-out startup
 	restored       bool   // playback picked up where it was left
 	savedSession   string // the session as last kept
 	sessionDue     bool   // a save of the session is due
@@ -311,6 +315,7 @@ type app struct {
 
 	reportOpen      bool
 	reportLoading   bool
+	reportGen       int
 	reportData      *report.Report
 	reportSlide     int
 	reportErr       string
@@ -515,7 +520,7 @@ func Run() error {
 			a.freshenHome()
 			a.checkUpdatesSoon()
 		})
-		a.applyTray()
+		a.applyAppIcon()
 		if shotHook != nil {
 			shotHook(a)
 		}

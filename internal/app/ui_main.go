@@ -92,20 +92,30 @@ func (a *app) view(c *ui.Context) {
 		}
 	}()
 	a.viewBody(c)
+	if len(a.art.art) > artMaxEntries && len(a.art.active) < len(a.art.art) {
+		a.art.evictOverflow("")
+	}
 }
 
 func (a *app) viewBody(c *ui.Context) {
+	clear(a.art.active)
 	t := *c.Theme()
-	a.pal = paletteFor(&t)
+	a.pal = a.accentPalette(t.Dark)
 	p := a.pal
 	if a.win != nil && t.Dark != a.frameDark {
 		a.frameDark = t.Dark
 		// The frame around the window follows the appearance at once,
 		// drawn again (Windows).
 		repaintFrame(a.win.NativeHandle())
+		if a.settings.IconColor != "" {
+			a.win.Update(a.applyAppIcon)
+		}
 	}
 	t.Accent, t.AccentText = p.accent, p.onAccent
-	t.Selection = p.accent.Alpha(0.3)
+	t.AccentHover = p.accent.Mix(white, 0.12)
+	t.AccentPressed = p.accentPressed()
+	t.Focus = p.accent.Alpha(0.60)
+	t.Selection = p.accent.Alpha(0.30)
 	t.Text, t.TextMuted = p.text, p.faint
 	t.FontSize = 16
 	c.SetTheme(&t)
@@ -132,7 +142,7 @@ func (a *app) viewBody(c *ui.Context) {
 		a.npActiveAt = ev.Time
 		return rested && ev.Kind == ui.InputPointerMove
 	})
-	if !a.settingsOpen && !a.appearanceOpen && !a.historyClearOpen && !c.Focused(a.searchBox) {
+	if !a.modalOpen() && !c.Focused(a.searchBox) && !c.Focused(a.biliBox) {
 		// Space plays and pauses wherever the focus is, as in Music. On
 		// the container around everything, it comes before a button the
 		// pointer focused, which would take Space as a click; on the
@@ -244,6 +254,16 @@ func (a *app) viewBody(c *ui.Context) {
 	}
 	a.statusToast(c)
 	a.syncWindows()
+}
+
+// modalOpen reports whether any dialog or full-screen overlay is currently open,
+// so global playback shortcuts like Space do not hijack text entry or controls.
+func (a *app) modalOpen() bool {
+	return a.settingsOpen || a.appearanceOpen || a.historyClearOpen || a.reportOpen ||
+		a.login.open || a.collecting.open || a.naming.open || a.deleting.open ||
+		a.biliNaming.open || a.biliDeleting.open || a.biliDraft.open || a.biliCollect.open ||
+		a.biliSliceAsk.open || a.plAdding.open || a.biliNewPL.open ||
+		a.biliLogin.open || a.biliImport.open
 }
 
 func (a *app) shortcuts(c *ui.Context) {
@@ -438,13 +458,15 @@ func (a *app) navItemBadge(c *ui.Context, icon *ui.SVG, label string, r route, c
 		bg = p.hover
 	}
 	b.Background(b.AnimateColor("bg", bg, ui.Animation{Duration: 120 * time.Millisecond}))
-	color := p.muted
+	tint, ink := p.muted, p.muted
 	if selected {
-		color = p.accent
+		tint, ink = p.accent, p.accentLabel()
 	}
-	ink := b.AnimateColor("ink", color, ui.Animation{Duration: 120 * time.Millisecond})
+	fade := ui.Animation{Duration: 120 * time.Millisecond}
+	tint = b.AnimateColor("tint", tint, fade)
+	ink = b.AnimateColor("ink", ink, fade)
 	b.Children(func() {
-		ui.Icon(c, icon).Size(21, 21).TextColor(ink)
+		ui.Icon(c, icon).Size(21, 21).TextColor(tint)
 		// The words take what the row has left, rather than just the width
 		// they measure: at some display scales the letters drawn are a
 		// little wider than measured, and the last would be cut.
@@ -470,6 +492,37 @@ func (a *app) windowControls(c *ui.Context) {
 		return
 	}
 	maximized := a.win != nil && a.win.IsMaximized()
+	if a.reportOpen {
+		w, _ := c.Size()
+		chrome := npChromeStyle(regionTone{luma: 0.12})
+		ui.Row(c.Key("window-controls")).Absolute().Top(0).Right(0).Height(topBar(c)).
+			AlignItems(ui.Center).Gap(4).Padding(0, npEdgePad(w), 0, 0).Children(func() {
+			a.npWindowControl(c, "minimize", iconMin, "最小化", false, false, chrome, func() {
+				if a.win != nil {
+					a.win.Minimize()
+				}
+			})
+			if maximized {
+				a.npWindowControl(c, "restore", iconRestore, "还原", false, true, chrome, func() {
+					if a.win != nil {
+						a.win.Restore()
+					}
+				})
+			} else {
+				a.npWindowControl(c, "maximize", iconMax, "最大化", false, true, chrome, func() {
+					if a.win != nil {
+						a.win.Maximize()
+					}
+				})
+			}
+			a.npWindowControl(c, "close", iconX, "关闭", true, false, chrome, func() {
+				if a.win != nil {
+					a.win.Close()
+				}
+			})
+		})
+		return
+	}
 	if a.npOpen {
 		w, h := c.Size()
 		awake := a.npAwake(c)

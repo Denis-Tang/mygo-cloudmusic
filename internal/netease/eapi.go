@@ -26,10 +26,11 @@ import (
 // not look like the client's, so the login goes through it, as the
 // NeteaseCloudMusicApi project's does.
 
+var eapiDomain = "https://interfacepc.music.163.com"
+
 const (
-	eapiDomain = "https://interfacepc.music.163.com"
-	eapiKey    = "e82ckenh8dichen8"
-	eapiUA     = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.17.204416"
+	eapiKey = "e82ckenh8dichen8"
+	eapiUA  = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.17.204416"
 )
 
 // The desktop client this app speaks as.

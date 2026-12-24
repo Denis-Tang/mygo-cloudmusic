@@ -161,3 +161,53 @@ func BenchmarkBuild20k(b *testing.B) {
 		_ = Build(camp, evs, loc)
 	}
 }
+
+// NetEaseTopTrackIDs scans beyond TopTracks[:20] so local/Bilibili/podcast heavy
+// listeners still get their NetEase annual playlist, and albums with the same
+// AlbumID aggregate together even when track artists differ.
+func TestNetEaseTopTrackIDsBeyondTop20AndAlbumID(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	camp := *LatestCampaign(loc)
+	base := time.Date(2026, 6, 1, 12, 0, 0, 0, loc)
+	var evs []history.Event
+
+	// 25 local tracks with 5 plays each fill all of TopTracks[:20].
+	for i := range 25 {
+		for p := range 5 {
+			evs = append(evs, history.Event{
+				StartedAt:  base.Add(time.Duration(i*10+p) * time.Minute).UnixMilli(),
+				ListenedMs: 180000,
+				Source:     history.SourceLocal,
+				TrackKey:   fmt.Sprintf("local:song%02d||180", i),
+				Name:       fmt.Sprintf("Local %d", i),
+				Artists:    []string{"Local Artist"},
+			})
+		}
+	}
+	// 5 NetEase tracks with 2 plays each sit at ranks 26..30, sharing AlbumID 777
+	// with different featuring artists.
+	for i := range 5 {
+		for p := range 2 {
+			evs = append(evs, history.Event{
+				StartedAt:  base.Add(time.Duration(500+i*10+p) * time.Minute).UnixMilli(),
+				ListenedMs: 200000,
+				Source:     history.SourceNetEase,
+				TrackKey:   fmt.Sprintf("netease:%d", 1000+i),
+				TrackID:    int64(1000 + i),
+				Name:       fmt.Sprintf("Cloud %d", i),
+				Artists:    []string{fmt.Sprintf("Singer %d", i)},
+				Album:      "Shared Compilation",
+				AlbumID:    777,
+			})
+		}
+	}
+
+	rep := Build(camp, evs, loc)
+	ids := rep.NetEaseTopTrackIDs(5)
+	if len(ids) != 5 {
+		t.Fatalf("NetEaseTopTrackIDs(5) = %v, want 5 IDs beyond TopTracks[:20]", ids)
+	}
+	if len(rep.TopAlbums) != 1 || rep.TopAlbums[0].Name != "Shared Compilation" || rep.TopAlbums[0].Plays != 10 {
+		t.Fatalf("TopAlbums = %+v, want 1 merged album with 10 plays", rep.TopAlbums)
+	}
+}
