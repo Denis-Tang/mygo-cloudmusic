@@ -215,8 +215,8 @@ func (a *app) nowPlayingStyled(c *ui.Context, stage ui.Element, style string, tr
 	}
 	a.npTopDrag(c, a.npAwake(c))
 	switch style {
-	default:
-		// Concrete custom styles are wired in subsequent commits.
+	case npStyleGlass:
+		a.npGlassView(c, stage, tr, art, tint, accent, w, h)
 	}
 }
 
