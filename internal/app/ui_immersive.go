@@ -204,11 +204,7 @@ func npRegions(tone npCoverTone, w, h float32) npRegionSet {
 }
 
 func (a *app) npTopRightTone(w, h float32) regionTone {
-	var tone npCoverTone
-	if a.npArt != nil && !a.npArt.failed {
-		tone = a.npArt.tone
-	}
-	return npRegions(tone, w, h).topRight
+	return a.npTopRightToneForStyle(w, h)
 }
 
 func npChromeStyle(rt regionTone) npChromeColors {
@@ -693,6 +689,7 @@ func (a *app) immBar(c *ui.Context, tr *netease.Track, title ui.Color, tone regi
 						a.plAdding = playlistAdding{open: true, track: *tr}
 					}
 				}
+				a.npStyleButton(c, fg, fgSoft)
 				a.drawerButton(c, fg, fgSoft)
 				a.volumeButton(c.Key("volume"), fgSoft)
 			})
@@ -841,5 +838,5 @@ func (a *app) npAwake(c *ui.Context) bool {
 }
 
 func (a *app) npBarPinned() bool {
-	return a.npPane != paneCover || a.npDrawer.open || a.npScrub.active || a.coverScrub.active || a.volumeOpen
+	return a.npPane != paneCover || a.npDrawer.open || a.npStyleOpen || a.npScrub.active || a.coverScrub.active || a.volumeOpen
 }

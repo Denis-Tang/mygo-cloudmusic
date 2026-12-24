@@ -41,6 +41,10 @@ type settings struct {
 	// pages: topEdgeMist (progressive blur & tinted mist) or topEdgeIslands
 	// (frameless canvas with floating Liquid Glass control capsules).
 	TopEdgeStyle string `json:"topEdgeStyle,omitempty"`
+	// NowPlayingStyle chooses the visual design of the full-window Now Playing
+	// stage: poster (default full-bleed cover), glass (Liquid Glass), or
+	// cinema (Lyric Cinema).
+	NowPlayingStyle string `json:"nowPlayingStyle,omitempty"`
 	// Sidebar shows the sidebar of the pages; without it, the pages fill
 	// the window, and a button of the page top's brings the sidebar back.
 	Sidebar bool `json:"sidebar"`
@@ -103,7 +107,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", AccentColor: defaultAccentID, PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere, RecordHistory: true}
+	return settings{NotchActivity: true, Quality: "exhigh", Appearance: "system", AccentColor: defaultAccentID, PlaylistBackdrop: true, TopEdgeStyle: topEdgeMist, NowPlayingStyle: npStylePoster, Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Captions: true, Sidebar: true, FilterDaily: true, FilterFM: true, FilterAI: true, CollectTo: collectHere, RecordHistory: true}
 }
 
 // Top scroll edge visual styles selectable in Appearance settings.
@@ -117,6 +121,22 @@ func (s settings) topEdgeStyle() string {
 		return topEdgeIslands
 	}
 	return topEdgeMist
+}
+
+// Now Playing stage styles selectable in Appearance settings and live inside Now Playing.
+const (
+	npStylePoster = "poster"
+	npStyleGlass  = "glass"
+	npStyleCinema = "cinema"
+)
+
+func (s settings) nowPlayingStyle() string {
+	switch s.NowPlayingStyle {
+	case npStyleGlass, npStyleCinema:
+		return s.NowPlayingStyle
+	default:
+		return npStylePoster
+	}
 }
 
 // Where collecting a Bilibili playlist puts it.

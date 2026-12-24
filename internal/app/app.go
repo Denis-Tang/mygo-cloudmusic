@@ -229,6 +229,7 @@ type app struct {
 
 	nowPlaying    bool
 	npOpen        bool      // Now Playing as it last showed: open or not
+	npWinLight    bool      // whether window buttons were last set for a light Now Playing canvas
 	npSettled     bool      // Now Playing at rest, open or closed
 	npHeroFromBar bool      // the open cover grows from the bar's, not from a turn already under way
 	npChangedAt   time.Time // when it last opened or closed
@@ -238,6 +239,7 @@ type app struct {
 	lyricScroll   ui.ScrollState
 	lyricGlide    lyricGlide
 	lyricAt       int
+	lyricPlace    string // the layout lyricScroll was measured in
 	lyricTrack    int64
 	queueList     ui.ListState
 	queueAt       int // the row of the queue pane last scrolled to, -1 while it is hidden
@@ -289,10 +291,13 @@ type app struct {
 	// The immersive page of Now Playing keeps states of its own, where the
 	// panes keep to theirs: the bar's scrubber, the lyrics the picture's
 	// click asks for, and the lyrics' scroll, glide and line. See
-	// ui_immersive.go.
-	coverScrub scrubState
-	npActiveAt time.Time    // when the listener last acted on the playing page
-	cacheUsed  int64        // the bytes the song cache takes, -1 until measured
+	// ui_immersive.go and ui_np_styles.go.
+	coverScrub  scrubState
+	npActiveAt  time.Time      // when the listener last acted on the playing page
+	npStyleOpen bool           // the Now Playing live style-switcher popover is open
+	npBars      barState       // 24-band audio spectrum smoothing for Glass & Cinema
+	npAmbient   npAmbientState // cached GPU canvas for fluid mesh & acoustic halo shaders
+	cacheUsed   int64          // the bytes the song cache takes, -1 until measured
 	updates    bool         // the update plugin is used (useUpdater)
 	update     *mygo.Update // the newer version the feed offers, or nil
 	checkedAt  time.Time    // when the feed was last asked, for checkUpdatesSoon
