@@ -217,6 +217,8 @@ func (a *app) nowPlayingStyled(c *ui.Context, stage ui.Element, style string, tr
 	switch style {
 	case npStyleGlass:
 		a.npGlassView(c, stage, tr, art, tint, accent, w, h)
+	case npStyleCinema:
+		a.npCinemaView(c, stage, tr, art, tint, accent, w, h)
 	}
 }
 
