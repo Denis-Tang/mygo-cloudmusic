@@ -2,10 +2,12 @@ package com.denistang.mygomusic
 
 import android.content.ComponentName
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -33,6 +35,17 @@ class MainActivity : FlutterActivity() {
         super.onCreate(state)
         clearBars()
         quicken()
+    }
+
+    /** Hands a headset's or a keyboard's media keys to the system, which Flutter would keep while the app is in front. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = when (event.keyCode) {
+        KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+            getSystemService(AudioManager::class.java).dispatchMediaKeyEvent(event)
+            true
+        }
+        else -> super.dispatchKeyEvent(event)
     }
 
     /** Takes off the shade Flutter puts behind the status bar as it starts, which stays on some phones. */
