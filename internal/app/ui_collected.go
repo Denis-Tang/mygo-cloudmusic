@@ -155,9 +155,11 @@ func (a *app) toggleAlbumCollection(al *netease.AlbumProfile) {
 	}
 	profile, collect := a.profile, !a.albumCollected(al.ID)
 	a.setAlbumCollected(al, collect)
+	done := a.edit()
 	go func() {
 		err := collectAlbum(al.ID, collect)
 		a.post(func() {
+			done()
 			if a.profile != profile {
 				return
 			}

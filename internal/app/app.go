@@ -158,6 +158,7 @@ type app struct {
 
 	profile      *netease.Profile
 	mine, saved  []netease.Playlist // the listener's playlists: made, and saved
+	sync         accountSync        // how the look at what changed elsewhere stands
 	recPlaylists []netease.Playlist // the day's playlists picked for the listener
 	login        loginState
 	accountOpen  bool           // the dropdown of the account row shows
@@ -177,12 +178,12 @@ type app struct {
 	// answered, and those asked about: see ui_like.go.
 	likedPrograms, askedPrograms map[int64]bool
 
-	daily      []netease.Track
-	dailyQueue []int64
-	dailySpin  spinState // the record on the daily card
-	dailyBars  barState  // the bars on its play button
-	filter     *trackfilter.Filter
-	pubAsked   map[int64]bool
+	daily       []netease.Track
+	dailyQueue  []int64
+	dailySpin   spinState // the record on the daily card
+	dailyBars   barState  // the bars on its play button
+	filter      *trackfilter.Filter
+	pubAsked    map[int64]bool
 	featured    []netease.Playlist
 	charts      []netease.Playlist
 	homeErr     string
@@ -251,7 +252,7 @@ type app struct {
 	fmASCII       fmASCIIState  // Living ASCII telemetry state kept in sync for tests
 	fmAurora      fmAuroraState // Gemini Neural Expressive GPU aurora backdrop for FM & Heart Mode
 	radioStarting string        // the radio asked for its first songs, or ""
-	pendingPlay   route  // the last source asked to play once loaded
+	pendingPlay   route         // the last source asked to play once loaded
 	pendingTrack  *netease.Track
 
 	scrub      float64
@@ -271,10 +272,10 @@ type app struct {
 	dragSettled bool
 	// underTop says whether content has scrolled under the top bar, and scrollY
 	// holds the continuous scroll distance in DIPs for progressive top edge effects.
-	underTop   bool
-	scrollY    float32
-	topMistTex topMistCache
-	navIsland  ui.Handle
+	underTop      bool
+	scrollY       float32
+	topMistTex    topMistCache
+	navIsland     ui.Handle
 	barScrub      scrubState
 	npScrub       scrubState
 	backdropCache backdropCache // the backdrop of Now Playing, as last painted
@@ -523,8 +524,10 @@ func Run() error {
 		// Shown or switched to the morning after, it shows the new day's.
 		a.win.OnFocus(func() {
 			a.freshenHome()
+			a.syncAccount()
 			a.checkUpdatesSoon()
 		})
+		a.keepSyncing()
 		a.applyAppIcon()
 		if shotHook != nil {
 			shotHook(a)

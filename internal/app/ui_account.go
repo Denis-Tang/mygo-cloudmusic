@@ -88,6 +88,7 @@ func (a *app) signedIn(prof *netease.Profile) {
 	}
 	a.loadLiked(prof.UserID)
 	a.loadMine(prof.UserID)
+	a.sync.at = time.Now()
 }
 
 var qrKey = netease.QRKey

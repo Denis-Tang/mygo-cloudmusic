@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -59,6 +60,19 @@ func TestMoveSitePlaylistKeepsOrderHere(t *testing.T) {
 	ordered := orderPlaylists(fromSite, a.settings.MineOrder)
 	if ordered[0].ID != 10 || ordered[1].ID != 12 || ordered[2].ID != 11 {
 		t.Fatalf("ordered %+v, want the kept order above the site's", ordered)
+	}
+}
+
+// A playlist newer than the order kept here comes right below the liked songs:
+// it went to the end, out of sight, so one made on a phone seemed not to come.
+func TestNewSitePlaylistComesFirst(t *testing.T) {
+	fromSite := []netease.Playlist{{ID: 10, SpecialType: 5}, {ID: 13}, {ID: 11}, {ID: 12}}
+	var got []int64
+	for _, pl := range orderPlaylists(fromSite, []int64{10, 12, 11}) {
+		got = append(got, pl.ID)
+	}
+	if !slices.Equal(got, []int64{10, 13, 12, 11}) {
+		t.Fatalf("ordered %v, want 10, the new 13, then 12 and 11 as kept", got)
 	}
 }
 

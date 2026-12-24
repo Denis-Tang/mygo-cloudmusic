@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -64,28 +63,23 @@ func (a *app) loadMine(uid int64) {
 }
 
 // orderPlaylists puts the playlists in the order the listener dragged them
-// to, which only this machine keeps: the others follow the site's own.
+// to, which only this machine keeps. One newer than that order, as made on a
+// phone, comes below the liked songs and above the rest, where the site has it.
 func orderPlaylists(list []netease.Playlist, order []int64) []netease.Playlist {
 	if len(order) == 0 || len(list) < 2 {
 		return list
 	}
 	rank := make(map[int64]int, len(order))
 	for i, id := range order {
-		rank[id] = i
+		rank[id] = i + 1
 	}
-	sort.SliceStable(list, func(i, j int) bool {
-		ri, iok := rank[list[i].ID]
-		rj, jok := rank[list[j].ID]
-		switch {
-		case iok && jok:
-			return ri < rj
-		case iok:
-			return true
-		case jok:
-			return false
+	at := func(pl netease.Playlist) int {
+		if pl.SpecialType == 5 {
+			return -1
 		}
-		return false
-	})
+		return rank[pl.ID] // 0 for one not in the order
+	}
+	slices.SortStableFunc(list, func(p, q netease.Playlist) int { return at(p) - at(q) })
 	return list
 }
 
@@ -148,9 +142,11 @@ func (a *app) togglePlaylistSubscription(pl *netease.Playlist) {
 	}
 	uid, sub := a.profile.UserID, !pl.Subscribed
 	a.setPlaylistSubscription(pl, sub)
+	done := a.edit()
 	go func() {
 		err := subscribePlaylist(pl.ID, sub)
 		a.post(func() {
+			done()
 			if a.profile == nil || a.profile.UserID != uid {
 				return
 			}
@@ -219,9 +215,11 @@ func (a *app) submitName() {
 		}
 		old := pl.Name
 		a.setPlaylistName(id, name)
+		done := a.edit()
 		go func() {
 			err := renamePlaylist(id, name)
 			a.post(func() {
+				done()
 				if err != nil {
 					a.setPlaylistName(id, old)
 					a.toast = writeFailed(err, "重命名失败，请稍后再试")
@@ -232,9 +230,11 @@ func (a *app) submitName() {
 	}
 	d.busy = true
 	add := d.add
+	done := a.edit()
 	go func() {
 		pl, err := createPlaylist(name)
 		a.post(func() {
+			done()
 			a.naming.busy = false
 			if err != nil {
 				a.toast = writeFailed(err, "创建歌单失败，请稍后再试")
@@ -255,6 +255,7 @@ func (a *app) submitName() {
 // insertMinePlaylist places a newly created NetEase playlist right below the
 // liked-songs playlist, matching NetEase's ordering.
 func (a *app) insertMinePlaylist(pl netease.Playlist) {
+	a.edit()()
 	at := 0
 	if len(a.mine) > 0 && a.mine[0].SpecialType == 5 {
 		at = 1
@@ -279,20 +280,12 @@ func (a *app) deleteChosen() {
 	}
 	pl := a.mine[i]
 	a.mine = slices.Delete(slices.Clone(a.mine), i, i+1)
-	// Leave no way back to its page, and leave it for the page before.
-	gone := func(r route) bool { return r.page == pagePlaylist && r.id == id }
-	a.history = slices.DeleteFunc(a.history, gone)
-	a.forward = slices.DeleteFunc(a.forward, gone)
-	if gone(a.route) {
-		r := route{page: pageHome}
-		if n := len(a.history); n > 0 {
-			r, a.history = a.history[n-1], a.history[:n-1]
-		}
-		a.show(r)
-	}
+	a.leavePlaylist(id)
+	done := a.edit()
 	go func() {
 		err := deletePlaylist(id)
 		a.post(func() {
+			done()
 			if err != nil {
 				a.mine = slices.Insert(a.mine, min(i, len(a.mine)), pl)
 				a.toast = writeFailed(err, "删除失败，请稍后再试")
@@ -316,9 +309,11 @@ func (a *app) setPlaylistName(id int64, name string) {
 // addTo adds tr to the listener's playlist pid; a toast says how it went.
 func (a *app) addTo(pid int64, tr *netease.Track) {
 	id := tr.ID
+	done := a.edit()
 	go func() {
 		err := addToPlaylist(pid, id)
 		a.post(func() {
+			done()
 			switch {
 			case errors.Is(err, netease.ErrInPlaylist):
 				a.toast = "歌曲已在歌单中"
@@ -349,9 +344,11 @@ func (a *app) removeFrom(pid int64, tr *netease.Track) {
 		before = pl.Tracks
 		pl.Tracks = slices.DeleteFunc(slices.Clone(before), func(t netease.Track) bool { return t.ID == id })
 	}
+	done := a.edit()
 	go func() {
 		err := removeFromPlaylist(pid, id)
 		a.post(func() {
+			done()
 			if err != nil {
 				if pl != nil && a.playlists[pid] == pl {
 					pl.Tracks = before
