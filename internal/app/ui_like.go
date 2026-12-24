@@ -59,9 +59,11 @@ func (a *app) toggleLike(tr *netease.Track) {
 	id, like := tr.ID, !a.liked[tr.ID]
 	profile := a.profile
 	a.setLiked(id, like)
+	done := a.edit()
 	go func() {
 		err := likeSong(id, like)
 		a.post(func() {
+			done()
 			if a.profile != profile {
 				return
 			}

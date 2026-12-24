@@ -14,6 +14,7 @@ var appearanceSettingFields = []string{
 	"IconColor",
 	"PlaylistBackdrop",
 	"TopEdgeStyle",
+	"NowPlayingStyle",
 }
 
 // openAppearance shows the dedicated UI beautification dialog in the center of
@@ -105,6 +106,47 @@ func (a *app) appearanceView(c *ui.Context) {
 					}
 					a.changed()
 				}
+			})
+		})
+		settingsGroup(c, p, "播放页设计", func() {
+			cur := s.nowPlayingStyle()
+			ui.Column(c.Key("np-style-grid")).Padding(16, 18, 18, 18).Gap(12).Children(func() {
+				ui.Text(c, "选择正在播放页面的视觉语言，也可在播放页工具栏随时实时切换").FontSize(13).TextColor(p.muted).LineHeight(1.45)
+				ui.Row(c.Key("np-style-row")).Gap(10).AlignItems(ui.Stretch).Children(func() {
+					for _, opt := range npStyleOptions {
+						selected := cur == opt.id
+						card := ui.ButtonBase(c.Key("np-card-"+opt.id)).Column().Grow(1).Basis(0).MinWidth(0).
+							Padding(10, 10, 12, 10).Gap(9).Radius(radiusCard).AlignItems(ui.Stretch).FocusRing(false).
+							Label("播放页样式：" + opt.name).Checked(selected)
+						bg := p.hover.Alpha(0.55)
+						edge := p.hairline
+						if selected {
+							bg = p.accent.Alpha(0.11)
+							edge = p.accent
+						} else if card.Hovered() {
+							bg = p.hover
+						}
+						card.Background(card.AnimateColor("bg", bg, hoverFade)).
+							Border(1.2, card.AnimateColor("edge", edge, hoverFade))
+						card.Children(func() {
+							npStyleThumb(c, opt.id, 0, 68, p.accent, selected)
+							ui.Column(c).Gap(3).AlignItems(ui.Start).Children(func() {
+								ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, opt.name).FontSize(14).FontWeight(600).TextColor(p.text).SingleLine()
+									if selected {
+										ui.Icon(c, iconCheck).Size(14, 14).TextColor(p.accent)
+									}
+								})
+								ui.Text(c, opt.en).FontSize(10).FontWeight(600).LetterSpacing(0.6).TextColor(p.faint).SingleLine()
+								ui.Text(c, opt.subtitle).FontSize(11.5).TextColor(p.muted).LineHeight(1.38).MaxLines(2).Margin(2, 0, 0, 0)
+							})
+						})
+						if card.Clicked() && !selected {
+							s.NowPlayingStyle = opt.id
+							a.changed()
+						}
+					}
+				})
 			})
 		})
 	})

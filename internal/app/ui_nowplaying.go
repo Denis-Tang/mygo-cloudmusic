@@ -51,23 +51,40 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 			// Shown, the page brings its tools with it: opening it by the
 			// menu bar sends no pointer into the window.
 			a.npActiveAt = now
+		} else {
+			a.npStyleOpen = false
 		}
 		// A build once it is at rest: to stop painting what it covers, or
 		// itself once gone.
 		c.After(npSettle)
-		// The window buttons light over its dark backdrop, and as the
-		// theme over the pages (Windows).
-		if a.win != nil {
-			buttons := mygo.ThemeSystem
-			if open {
-				buttons = mygo.ThemeDark
-			}
-			a.win.SetWindowButtonsTheme(buttons)
+		// The window buttons adapt to light/dark Now Playing canvases, and
+		// return to the system theme over the normal pages (Windows).
+		a.npWinLight = a.npStyleIsLightCanvas()
+		a.syncNPWindowButtons(open)
+	} else if open {
+		if light := a.npStyleIsLightCanvas(); light != a.npWinLight {
+			a.npWinLight = light
+			a.syncNPWindowButtons(true)
 		}
 	}
 	settled = now.Sub(a.npChangedAt) >= npSettle
 	a.npSettled = settled
 	return open, settled
+}
+
+func (a *app) syncNPWindowButtons(open bool) {
+	if a.win == nil {
+		return
+	}
+	buttons := mygo.ThemeSystem
+	if open {
+		if a.npStyleIsLightCanvas() {
+			buttons = mygo.ThemeLight
+		} else {
+			buttons = mygo.ThemeDark
+		}
+	}
+	a.win.SetWindowButtonsTheme(buttons)
 }
 
 // nowPlayingLayer holds Now Playing over the whole window. The page's cover
@@ -125,6 +142,7 @@ func (a *app) nowPlayingView(c *ui.Context, open, settled bool) {
 	hue, saturation, _ := hsv(float64(tint.R)/255, float64(tint.G)/255, float64(tint.B)/255)
 	accent := hsvColor(hue, min(saturation, 0.28), 0.96)
 	regions := npRegions(coverTone, w, h)
+	style := a.settings.nowPlayingStyle()
 
 	root := ui.Box(c.Key("now-playing")).Absolute().Top(0).Left(0).Right(0).Bottom(0).TextColor(white)
 	if !open {
@@ -137,6 +155,20 @@ func (a *app) nowPlayingView(c *ui.Context, open, settled bool) {
 		root.Cursor(ui.CursorNone)
 	}
 	root.Children(func() {
+		if style != npStylePoster {
+			if open {
+				stage := ui.Box(c.Key("np-stage-"+style)).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+				stage.Transition(ui.ElementTransition{
+					Animation: &npContent,
+					Enter:     &ui.Motion{Y: 16, Scale: 0.985},
+					Exit:      &ui.Motion{Y: 12, Scale: 0.99},
+				})
+				stage.Children(func() {
+					a.nowPlayingStyled(c, stage, style, tr, shown, tint, accent, w, h)
+				})
+			}
+			return
+		}
 		if open {
 			// The colors behind the cover, which keep the words readable
 			// before it has painted and after it goes.
@@ -156,6 +188,42 @@ func (a *app) nowPlayingView(c *ui.Context, open, settled bool) {
 			body.Children(func() { a.nowPlayingBody(c, body, tr, tint, accent, regions, w, h) })
 		}
 	})
+}
+
+// nowPlayingStyled prepares shared track pane state and renders one of the
+// curated custom Now Playing stage designs (Liquid Glass or Lyric Cinema).
+func (a *app) nowPlayingStyled(c *ui.Context, stage ui.Element, style string, tr *netease.Track, art *artwork, tint, accent ui.Color, w, h float32) {
+	a.commentsFor(tr)
+	switch program := tr.ProgramID != 0; {
+	case program && (a.npPane == paneLyrics || a.npPane == paneCover):
+		a.npPane = paneProgram
+		if a.captionsOn() {
+			a.npPane = paneCaptions
+		}
+	case program && a.npPane == paneCaptions && !a.captionsShown():
+		a.npPane = paneProgram
+	case !program && (a.npPane == paneProgram || a.npPane == paneCaptions):
+		a.npPane = paneCover
+	case a.npPane == paneLyrics && (style != npStyleGlass || npGlassWide(w, h)):
+		// These show the lyrics on the page itself. Left open from another
+		// style or size, the pane would pin the bar and take an escape.
+		a.npPane = paneCover
+	}
+	if a.npPane != paneQueue {
+		a.queueAt = -1
+	}
+	if tr.ProgramID == 0 {
+		a.npDrawer.open = a.npPane == paneQueue || a.npPane == paneComments
+	} else {
+		a.npDrawer.open = false
+	}
+	a.npTopDrag(c, a.npAwake(c))
+	switch style {
+	case npStyleGlass:
+		a.npGlassView(c, stage, tr, art, tint, accent, w, h)
+	case npStyleCinema:
+		a.npCinemaView(c, stage, tr, art, tint, accent, w, h)
+	}
 }
 
 // npHero draws the cover of the page: the bar's cover, grown to the whole
@@ -450,6 +518,7 @@ func qualityBadge(c *ui.Context, st *netease.Stream, gold ui.Color) {
 	// the chevron's inner inset), so add matching left breathing room to keep
 	// all three left controls visually equidistant.
 	ui.Text(c, label).FontSize(12).FontWeight(600).LetterSpacing(0.6).TextColor(gold).
+		SingleLine().Shrink(0).
 		Padding(1, 6).Margin(0, 0, 0, 10).Radius(radiusTile-2).Border(1, gold.Alpha(0.55))
 }
 
@@ -487,6 +556,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 		a.lyricTrack, a.lyricAt = tr.ID, -2
 		a.lyricScroll, a.lyricGlide = ui.ScrollState{}, lyricGlide{}
 	}
+	a.lyricsIn(npStylePoster)
 	lag := a.lyricGlide.step(c, &a.lyricScroll)
 
 	topPad := clampRange(h*0.07, 16, 64)
@@ -626,6 +696,15 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 		}
 		a.lyricAt = cur
 		a.lyricGlide.to(c, &a.lyricScroll, min(max(0, target), a.lyricScroll.MaxY))
+	}
+}
+
+// lyricsIn notes the layout that shows the lyrics. Every layout sizes and
+// places the lines its own way, so an offset from another one is wrong even
+// while the line sung is the same: the line is brought into place again.
+func (a *app) lyricsIn(place string) {
+	if a.lyricPlace != place {
+		a.lyricPlace, a.lyricAt = place, -2
 	}
 }
 

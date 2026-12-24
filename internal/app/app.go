@@ -158,6 +158,7 @@ type app struct {
 
 	profile      *netease.Profile
 	mine, saved  []netease.Playlist // the listener's playlists: made, and saved
+	sync         accountSync        // how the look at what changed elsewhere stands
 	recPlaylists []netease.Playlist // the day's playlists picked for the listener
 	login        loginState
 	accountOpen  bool           // the dropdown of the account row shows
@@ -177,12 +178,12 @@ type app struct {
 	// answered, and those asked about: see ui_like.go.
 	likedPrograms, askedPrograms map[int64]bool
 
-	daily      []netease.Track
-	dailyQueue []int64
-	dailySpin  spinState // the record on the daily card
-	dailyBars  barState  // the bars on its play button
-	filter     *trackfilter.Filter
-	pubAsked   map[int64]bool
+	daily       []netease.Track
+	dailyQueue  []int64
+	dailySpin   spinState // the record on the daily card
+	dailyBars   barState  // the bars on its play button
+	filter      *trackfilter.Filter
+	pubAsked    map[int64]bool
 	featured    []netease.Playlist
 	charts      []netease.Playlist
 	homeErr     string
@@ -229,6 +230,7 @@ type app struct {
 
 	nowPlaying    bool
 	npOpen        bool      // Now Playing as it last showed: open or not
+	npWinLight    bool      // whether window buttons were last set for a light Now Playing canvas
 	npSettled     bool      // Now Playing at rest, open or closed
 	npHeroFromBar bool      // the open cover grows from the bar's, not from a turn already under way
 	npChangedAt   time.Time // when it last opened or closed
@@ -238,6 +240,7 @@ type app struct {
 	lyricScroll   ui.ScrollState
 	lyricGlide    lyricGlide
 	lyricAt       int
+	lyricPlace    string // the layout lyricScroll was measured in
 	lyricTrack    int64
 	queueList     ui.ListState
 	queueAt       int // the row of the queue pane last scrolled to, -1 while it is hidden
@@ -249,7 +252,7 @@ type app struct {
 	fmASCII       fmASCIIState  // Living ASCII telemetry state kept in sync for tests
 	fmAurora      fmAuroraState // Gemini Neural Expressive GPU aurora backdrop for FM & Heart Mode
 	radioStarting string        // the radio asked for its first songs, or ""
-	pendingPlay   route  // the last source asked to play once loaded
+	pendingPlay   route         // the last source asked to play once loaded
 	pendingTrack  *netease.Track
 
 	scrub      float64
@@ -269,10 +272,10 @@ type app struct {
 	dragSettled bool
 	// underTop says whether content has scrolled under the top bar, and scrollY
 	// holds the continuous scroll distance in DIPs for progressive top edge effects.
-	underTop   bool
-	scrollY    float32
-	topMistTex topMistCache
-	navIsland  ui.Handle
+	underTop      bool
+	scrollY       float32
+	topMistTex    topMistCache
+	navIsland     ui.Handle
 	barScrub      scrubState
 	npScrub       scrubState
 	backdropCache backdropCache // the backdrop of Now Playing, as last painted
@@ -289,10 +292,13 @@ type app struct {
 	// The immersive page of Now Playing keeps states of its own, where the
 	// panes keep to theirs: the bar's scrubber, the lyrics the picture's
 	// click asks for, and the lyrics' scroll, glide and line. See
-	// ui_immersive.go.
-	coverScrub scrubState
-	npActiveAt time.Time    // when the listener last acted on the playing page
-	cacheUsed  int64        // the bytes the song cache takes, -1 until measured
+	// ui_immersive.go and ui_np_styles.go.
+	coverScrub  scrubState
+	npActiveAt  time.Time      // when the listener last acted on the playing page
+	npStyleOpen bool           // the Now Playing live style-switcher popover is open
+	npBars      barState       // 24-band audio spectrum smoothing for Glass & Cinema
+	npAmbient   npAmbientState // cached GPU canvas for fluid mesh & acoustic halo shaders
+	cacheUsed   int64          // the bytes the song cache takes, -1 until measured
 	updates    bool         // the update plugin is used (useUpdater)
 	update     *mygo.Update // the newer version the feed offers, or nil
 	checkedAt  time.Time    // when the feed was last asked, for checkUpdatesSoon
@@ -518,8 +524,10 @@ func Run() error {
 		// Shown or switched to the morning after, it shows the new day's.
 		a.win.OnFocus(func() {
 			a.freshenHome()
+			a.syncAccount()
 			a.checkUpdatesSoon()
 		})
+		a.keepSyncing()
 		a.applyAppIcon()
 		if shotHook != nil {
 			shotHook(a)

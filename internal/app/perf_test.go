@@ -359,3 +359,54 @@ func TestAnnualReportIdleFrameBudget(t *testing.T) {
 		t.Errorf("settled annual report asked for %d idle frames/sec, want 0", asked)
 	}
 }
+
+// playFrames runs d at 60 frames a second, as springs settle in the app.
+func playFrames(tt *ui.Tester, d time.Duration) {
+	for range int(d / (time.Second / 60)) {
+		tt.Advance(time.Second / 60)
+		tt.Frame()
+	}
+}
+
+// Custom Now Playing styles must settle to zero idle frames when paused or
+// under ReduceMotion, preventing idle GPU redraw leaks.
+func TestNowPlayingStylesIdleFrameBudget(t *testing.T) {
+	for _, style := range []string{npStyleGlass, npStyleCinema} {
+		t.Run(style, func(t *testing.T) {
+			a, tt, _ := playingApp()
+			a.settings.NowPlayingStyle = style
+			a.nowPlaying = true
+			// 1. ReduceMotion while playing stays within the static lyric budget.
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			if n := framesAt(a, tt, 12*time.Second); n > 3 {
+				t.Errorf("%s ReduceMotion while playing asked %d frames/sec, want <= 3", style, n)
+			}
+			// 2. Paused with full motion enabled must settle to 0 idle frames/sec.
+			a2 := newTestApp()
+			a2.settings = defaultSettings()
+			a2.settings.NowPlayingStyle = style
+			a2.pl.Cue([]netease.Track{{ID: 7, Name: "宝船", Artists: []netease.Artist{{Name: "DOUDOU"}}, Duration: 200000}})
+			a2.pl.SetLyrics(nil)
+			a2.nowPlaying = true
+			tt2 := ui.NewTester(a2.view, 1200, 800)
+			tt2.SetPreferences(ui.Preferences{ReduceMotion: false})
+			tt2.Frame()
+			// The springs start over from the jump: a second in frames as
+			// they come lets them settle before this counts.
+			tt2.Advance(npIdle + time.Second)
+			playFrames(tt2, time.Second)
+			asked := 0
+			for range 60 {
+				tt2.Advance(time.Second / 60)
+				if tt2.FramePending() {
+					asked++
+					tt2.Frame()
+				}
+			}
+			if asked > 0 {
+				t.Errorf("%s paused after settle asked %d idle frames/sec, want 0", style, asked)
+			}
+		})
+	}
+}
+
