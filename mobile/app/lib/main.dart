@@ -253,7 +253,8 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
                       : _low
                       ? _small + _edge
                       : _tabBar + _edge + (has ? _mini + 8 : 0));
-              final left = wide && _sidebar ? _side : 0.0;
+              // Pages keep clear of a camera at the side; their ground runs under it.
+              final left = pad.left + (wide && _sidebar ? _side : 0.0);
               // Wholly covered by the playing page, what is below is not drawn.
               Widget below(Widget child) => AnimatedBuilder(
                 animation: _open,
@@ -270,7 +271,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
                       left: left,
                       top: 0,
                       bottom: 0,
-                      width: box.maxWidth - left,
+                      width: box.maxWidth - left - pad.right,
                       child: below(
                         BarRoom(
                           bottom: room,
@@ -278,21 +279,29 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
                           unfold: wide && !_sidebar ? () => setState(() => _sidebar = true) : null,
                           child: NotificationListener<ScrollUpdateNotification>(
                             onNotification: wide ? null : _scrolled,
-                            child: Stack(
-                              children: [
-                                for (var i = 0; i < _tabs.length; i++)
-                                  if (_built.contains(i))
-                                    Offstage(
-                                      offstage: i != _tab,
-                                      child: TickerMode(
-                                        enabled: i == _tab,
-                                        child: Navigator(
-                                          key: _nav[i],
-                                          onGenerateRoute: (_) => CupertinoPageRoute(builder: (_) => const [HomePage(), MinePage(), SearchPage()][i]),
+                            child: ClipRect(
+                              clipBehavior: pad.horizontal > 0 ? Clip.hardEdge : Clip.none,
+                              child: MediaQuery.removePadding(
+                                context: context,
+                                removeLeft: true,
+                                removeRight: true,
+                                child: Stack(
+                                  children: [
+                                    for (var i = 0; i < _tabs.length; i++)
+                                      if (_built.contains(i))
+                                        Offstage(
+                                          offstage: i != _tab,
+                                          child: TickerMode(
+                                            enabled: i == _tab,
+                                            child: Navigator(
+                                              key: _nav[i],
+                                              onGenerateRoute: (_) => CupertinoPageRoute(builder: (_) => const [HomePage(), MinePage(), SearchPage()][i]),
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                              ],
+                                  ],
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -315,15 +324,15 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
   Widget _sidebarPanel(Look look, EdgeInsets pad) => AnimatedPositioned(
     duration: const Duration(milliseconds: 360),
     curve: Curves.easeOutCubic,
-    left: _sidebar ? 0 : -_side,
+    left: _sidebar ? 0 : -_side - pad.left,
     top: 0,
     bottom: 0,
-    width: _side,
+    width: _side + pad.left,
     child: ExcludeSemantics(
       excluding: !_sidebar,
       child: Container(
         color: look.panel,
-        padding: EdgeInsets.fromLTRB(12, pad.top + 16, 12, 12),
+        padding: EdgeInsets.fromLTRB(12 + pad.left, pad.top + 16, 12, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -410,7 +419,7 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin, WidgetsBin
     final f = wide ? 0.0 : _fold.value;
     final bottom = size.height - math.max(pad.bottom, 10);
     // Folded, the tabs are one round button and what plays sits beside it.
-    final span = math.min(size.width - 2 * _edge, 560.0), x0 = (size.width - span) / 2;
+    final span = math.min(size.width - 2 * (_edge + math.max(pad.left, pad.right)), 560.0), x0 = (size.width - span) / 2;
     final tabs = Rect.lerp(Rect.fromLTWH(x0, bottom - _tabBar, span, _tabBar), Rect.fromLTWH(x0, bottom - _small, _small, _small), f)!;
     final Rect mini;
     if (wide) {

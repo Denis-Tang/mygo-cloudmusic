@@ -1,6 +1,7 @@
 package com.denistang.mygomusic
 
 import android.content.ComponentName
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -30,7 +31,14 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        clearBars()
         quicken()
+    }
+
+    /** Takes off the shade Flutter puts behind the status bar as it starts, which stays on some phones. */
+    @Suppress("DEPRECATION")
+    private fun clearBars() {
+        window.statusBarColor = Color.TRANSPARENT
     }
 
     /**
