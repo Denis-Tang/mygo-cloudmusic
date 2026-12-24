@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -64,28 +63,23 @@ func (a *app) loadMine(uid int64) {
 }
 
 // orderPlaylists puts the playlists in the order the listener dragged them
-// to, which only this machine keeps: the others follow the site's own.
+// to, which only this machine keeps. One newer than that order, as made on a
+// phone, comes below the liked songs and above the rest, where the site has it.
 func orderPlaylists(list []netease.Playlist, order []int64) []netease.Playlist {
 	if len(order) == 0 || len(list) < 2 {
 		return list
 	}
 	rank := make(map[int64]int, len(order))
 	for i, id := range order {
-		rank[id] = i
+		rank[id] = i + 1
 	}
-	sort.SliceStable(list, func(i, j int) bool {
-		ri, iok := rank[list[i].ID]
-		rj, jok := rank[list[j].ID]
-		switch {
-		case iok && jok:
-			return ri < rj
-		case iok:
-			return true
-		case jok:
-			return false
+	at := func(pl netease.Playlist) int {
+		if pl.SpecialType == 5 {
+			return -1
 		}
-		return false
-	})
+		return rank[pl.ID] // 0 for one not in the order
+	}
+	slices.SortStableFunc(list, func(p, q netease.Playlist) int { return at(p) - at(q) })
 	return list
 }
 
