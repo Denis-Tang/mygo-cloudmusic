@@ -18,4 +18,4 @@ ANDROID_HOME=… FLUTTER=…/flutter ./build.sh release
 
 真机测出声时间：`adb logcat -s MyGoPerf`，`sound … ms=` 是从点击到扬声器开始出声的毫秒数。
 
-日常开发用的安装包用调试密钥签名，不能用来发布。
+签名：`app/android/key.properties`（不进仓库）写 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，release 包就用这把密钥。没有这个文件时用调试密钥签名，那样的包不能用来发布。
