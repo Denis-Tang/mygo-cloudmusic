@@ -110,6 +110,7 @@ func (a *app) npCinemaView(c *ui.Context, stage ui.Element, tr *netease.Track, a
 	} else {
 		// Monumental centered kinetic synced lyrics with progressive depth fade.
 		cinemaCfg := styledLyricsConfig{
+			place:            npStyleCinema,
 			size:             clampRange(min(w, h)*0.050, 26, 40),
 			weight:           800,
 			lineHeight:       1.28,

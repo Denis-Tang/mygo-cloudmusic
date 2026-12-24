@@ -69,37 +69,26 @@ func deckMonoFont() string {
 	}
 }
 
-// npStreamSpec returns a compact technical badge string for audio telemetry
-// (e.g. "HI-RES · FLAC", "LOSSLESS · FLAC", "320K · MP3").
+// npStreamSpec names the level and format of the stream playing (e.g.
+// "HI-RES · FLAC", "320K · MP3"), leaving out what is not known.
 func npStreamSpec(st *netease.Stream) string {
 	if st == nil {
-		return "STEREO · 48kHz"
+		return ""
 	}
-	level := "320K"
-	switch st.Level {
-	case "standard":
-		level = "128K"
-	case "higher":
-		level = "192K"
-	case "exhigh":
-		level = "320K"
-	case "lossless":
-		level = "LOSSLESS"
-	case "hires":
-		level = "HI-RES"
-	case "jymaster":
-		level = "MASTER"
+	level := map[string]string{
+		"standard": "128K", "higher": "192K", "exhigh": "320K",
+		"lossless": "LOSSLESS", "hires": "HI-RES", "jymaster": "MASTER",
+	}[st.Level]
+	format := map[string]string{
+		"flac": "FLAC", "mp3": "MP3", "m4a": "AAC", "mp4": "AAC", "aac": "AAC",
+	}[st.Type]
+	if netease.Lossless(st.Level) && (format == "MP3" || format == "AAC") {
+		level = "" // a file on disk is given this level whatever it is
 	}
-	ext := "PCM"
-	switch st.Type {
-	case "flac":
-		ext = "FLAC"
-	case "mp3":
-		ext = "MP3"
-	case "m4a", "mp4", "aac":
-		ext = "AAC"
+	if level != "" && format != "" {
+		return level + " · " + format
 	}
-	return level + " · " + ext
+	return level + format
 }
 
 // npTrackIndexLabel returns a 1-based queue catalog string like "03 / 12".
@@ -521,6 +510,7 @@ func (a *app) npStepAudioEnergy(now time.Time, reduceMotion bool) (energy float3
 // --- Shared configurable synced lyrics pane for custom Now Playing designs ---
 
 type styledLyricsConfig struct {
+	place            string // the layout, for lyricsIn
 	font             string
 	size             float32
 	weight           int
@@ -598,6 +588,7 @@ func (a *app) styledLyricsPane(c *ui.Context, tr *netease.Track, cfg styledLyric
 		a.lyricTrack, a.lyricAt = tr.ID, -2
 		a.lyricScroll, a.lyricGlide = ui.ScrollState{}, lyricGlide{}
 	}
+	a.lyricsIn(cfg.place)
 	lag := a.lyricGlide.step(c, &a.lyricScroll)
 
 	scroll := ui.Scroll(c.Key("styled-lyrics")).Grow(1).MinHeight(0).TrackScroll(&a.lyricScroll).

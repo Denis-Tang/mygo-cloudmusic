@@ -142,6 +142,98 @@ func TestNowPlayingStyleSwitcherPersistsAndSwitchesLive(t *testing.T) {
 	}
 }
 
+// Switching styles with the song paused brings the line sung to where the new
+// style shows it. The styles shared one scroll offset, so the line stayed
+// where the old layout had it until the next one was sung.
+func TestNowPlayingStyleSwitchPlacesLyric(t *testing.T) {
+	const line = "歳取れば君の顔も忘れてしまうからさ"
+	styles := []string{npStylePoster, npStyleGlass, npStyleCinema}
+	open := func(style string) (*app, *ui.Tester) {
+		a := newStyledNowPlayingApp(style)
+		if style == npStylePoster {
+			a.npPane = paneLyrics
+		}
+		a.pl.Hold(20 * time.Second)
+		tt := ui.NewTester(a.view, 1280, 720)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		return a, tt
+	}
+	at := func(tt *ui.Tester) float32 {
+		t.Helper()
+		b, ok := tt.Find(line)
+		if !ok {
+			t.Fatal("the line sung is not shown")
+		}
+		return b.Y
+	}
+	for _, to := range styles {
+		_, direct := open(to)
+		want := at(direct)
+		for _, from := range styles {
+			if from == to {
+				continue
+			}
+			a, tt := open(from)
+			a.settings.NowPlayingStyle = to
+			if to == npStylePoster {
+				a.npPane = paneLyrics
+			}
+			tt.Frame()
+			tt.Advance(time.Second)
+			tt.Frame()
+			if got := at(tt); math.Abs(float64(got-want)) > 2 {
+				t.Errorf("%s to %s: the line sung at %.0f, want %.0f", from, to, got, want)
+			}
+		}
+	}
+}
+
+// The poster's lyrics left open do not follow into a style that has them on
+// the page: the pane kept Cinema's bar from hiding and took the first escape.
+func TestNowPlayingStyleSwitchLeavesLyricsPane(t *testing.T) {
+	for _, style := range []string{npStyleGlass, npStyleCinema} {
+		a := newStyledNowPlayingApp(npStylePoster)
+		a.npPane = paneLyrics
+		tt := ui.NewTester(a.view, 1280, 720)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		tt.Frame()
+		a.settings.NowPlayingStyle = style
+		tt.Frame()
+		tt.Advance(npIdle + time.Second)
+		tt.Frame()
+		if a.npBarPinned() {
+			t.Errorf("%s: the bar is pinned with nothing open", style)
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if a.nowPlaying {
+			t.Errorf("%s: the first escape did not leave the page", style)
+		}
+	}
+}
+
+// The stream's label claims nothing that is not known: an MP3 on disk comes
+// with the lossless level, and a stream may not be there yet.
+func TestNowPlayingStreamSpec(t *testing.T) {
+	for _, tc := range []struct {
+		st   *netease.Stream
+		want string
+	}{
+		{nil, ""},
+		{&netease.Stream{}, ""},
+		{&netease.Stream{Level: "hires", Type: "flac"}, "HI-RES · FLAC"},
+		{&netease.Stream{Level: "exhigh"}, "320K"},
+		{&netease.Stream{Level: "lossless", Type: "mp3"}, "MP3"},
+	} {
+		if got := npStreamSpec(tc.st); got != tc.want {
+			t.Errorf("npStreamSpec(%+v) = %q, want %q", tc.st, got, tc.want)
+		}
+	}
+}
+
 // Each custom Now Playing design supports lyric click-to-seek, queue/comments
 // drawer open & Escape dismiss, and collapsing back to the app.
 func TestNowPlayingStylesCoreInteractions(t *testing.T) {

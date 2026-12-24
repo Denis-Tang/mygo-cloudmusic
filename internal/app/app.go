@@ -239,6 +239,7 @@ type app struct {
 	lyricScroll   ui.ScrollState
 	lyricGlide    lyricGlide
 	lyricAt       int
+	lyricPlace    string // the layout lyricScroll was measured in
 	lyricTrack    int64
 	queueList     ui.ListState
 	queueAt       int // the row of the queue pane last scrolled to, -1 while it is hidden

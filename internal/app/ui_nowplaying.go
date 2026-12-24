@@ -204,6 +204,10 @@ func (a *app) nowPlayingStyled(c *ui.Context, stage ui.Element, style string, tr
 		a.npPane = paneProgram
 	case !program && (a.npPane == paneProgram || a.npPane == paneCaptions):
 		a.npPane = paneCover
+	case a.npPane == paneLyrics && (style != npStyleGlass || npGlassWide(w, h)):
+		// These show the lyrics on the page itself. Left open from another
+		// style or size, the pane would pin the bar and take an escape.
+		a.npPane = paneCover
 	}
 	if a.npPane != paneQueue {
 		a.queueAt = -1
@@ -552,6 +556,7 @@ func (a *app) lyricsPane(c *ui.Context, tr *netease.Track, pal npTextColors, w, 
 		a.lyricTrack, a.lyricAt = tr.ID, -2
 		a.lyricScroll, a.lyricGlide = ui.ScrollState{}, lyricGlide{}
 	}
+	a.lyricsIn(npStylePoster)
 	lag := a.lyricGlide.step(c, &a.lyricScroll)
 
 	topPad := clampRange(h*0.07, 16, 64)
@@ -691,6 +696,15 @@ func (a *app) timedLines(c *ui.Context, scroll ui.Element, lines []lyrics.Line, 
 		}
 		a.lyricAt = cur
 		a.lyricGlide.to(c, &a.lyricScroll, min(max(0, target), a.lyricScroll.MaxY))
+	}
+}
+
+// lyricsIn notes the layout that shows the lyrics. Every layout sizes and
+// places the lines its own way, so an offset from another one is wrong even
+// while the line sung is the same: the line is brought into place again.
+func (a *app) lyricsIn(place string) {
+	if a.lyricPlace != place {
+		a.lyricPlace, a.lyricAt = place, -2
 	}
 }
 

@@ -360,6 +360,14 @@ func TestAnnualReportIdleFrameBudget(t *testing.T) {
 	}
 }
 
+// playFrames runs d at 60 frames a second, as springs settle in the app.
+func playFrames(tt *ui.Tester, d time.Duration) {
+	for range int(d / (time.Second / 60)) {
+		tt.Advance(time.Second / 60)
+		tt.Frame()
+	}
+}
+
 // Custom Now Playing styles must settle to zero idle frames when paused or
 // under ReduceMotion, preventing idle GPU redraw leaks.
 func TestNowPlayingStylesIdleFrameBudget(t *testing.T) {
@@ -383,8 +391,10 @@ func TestNowPlayingStylesIdleFrameBudget(t *testing.T) {
 			tt2 := ui.NewTester(a2.view, 1200, 800)
 			tt2.SetPreferences(ui.Preferences{ReduceMotion: false})
 			tt2.Frame()
-			tt2.Advance(npIdle + 2*time.Second)
-			tt2.Frame()
+			// The springs start over from the jump: a second in frames as
+			// they come lets them settle before this counts.
+			tt2.Advance(npIdle + time.Second)
+			playFrames(tt2, time.Second)
 			asked := 0
 			for range 60 {
 				tt2.Advance(time.Second / 60)

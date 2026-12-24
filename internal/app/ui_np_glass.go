@@ -7,6 +7,12 @@ import (
 	"netease-music-mygo/internal/netease"
 )
 
+// npGlassWide reports whether the window has room for the lyrics beside the
+// player; a narrower one opens them as a sheet.
+func npGlassWide(w, h float32) bool {
+	return w >= 920 && w/h >= 1.15
+}
+
 // 流光玻璃 (Spatial Fluid Mesh & Liquid Glass).
 // Combines a 4-pole OKLCH fluid mesh shader derived from the active cover with
 // native Liquid Glass frosted surfaces, the tactile 3D tilt/fling album cover,
@@ -73,12 +79,13 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 		}
 	})
 
-	wide := w >= 920 && w/h >= 1.15
+	wide := npGlassWide(w, h)
 	padX := clampRange(w*0.048, 28, 68)
 	padTop := max(topBar(c)+18, h*0.082)
 	padBot := clampRange(h*0.068, 28, 56)
 
 	lyricsCfg := styledLyricsConfig{
+		place:         npStyleGlass,
 		size:          clampRange(min(w, h)*0.034, 20, 28),
 		weight:        700,
 		lineHeight:    1.30,
@@ -240,6 +247,7 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 			if !dark {
 				sheetBg = ui.RGBA(248, 249, 252, 0.92)
 			}
+			lyricsCfg.place = npStyleGlass + "-sheet"
 			a.npCompactLyricsSheet(c, tr, lyricsCfg, w, h, sheetBg, glassRim)
 		}
 	}
