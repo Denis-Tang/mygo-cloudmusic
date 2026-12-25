@@ -295,7 +295,6 @@ type app struct {
 	// ui_immersive.go and ui_np_styles.go.
 	coverScrub  scrubState
 	npActiveAt  time.Time      // when the listener last acted on the playing page
-	npStyleOpen bool           // the Now Playing live style-switcher popover is open
 	npBars      barState       // 24-band audio spectrum smoothing for Glass & Cinema
 	npAmbient   npAmbientState // cached GPU canvas for fluid mesh & acoustic halo shaders
 	cacheUsed   int64          // the bytes the song cache takes, -1 until measured

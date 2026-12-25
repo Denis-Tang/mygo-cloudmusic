@@ -111,7 +111,7 @@ func (a *app) appearanceView(c *ui.Context) {
 		settingsGroup(c, p, "播放页设计", func() {
 			cur := s.nowPlayingStyle()
 			ui.Column(c.Key("np-style-grid")).Padding(16, 18, 18, 18).Gap(12).Children(func() {
-				ui.Text(c, "选择正在播放页面的视觉语言，也可在播放页工具栏随时实时切换").FontSize(13).TextColor(p.muted).LineHeight(1.45)
+				ui.Text(c, "选择正在播放页面的视觉语言").FontSize(13).TextColor(p.muted).LineHeight(1.45)
 				ui.Row(c.Key("np-style-row")).Gap(10).AlignItems(ui.Stretch).Children(func() {
 					for _, opt := range npStyleOptions {
 						selected := cur == opt.id

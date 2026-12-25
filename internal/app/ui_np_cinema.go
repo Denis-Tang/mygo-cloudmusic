@@ -217,7 +217,7 @@ func (a *app) npCinemaView(c *ui.Context, stage ui.Element, tr *netease.Track, a
 			// Center cluster: clean minimalist transport.
 			a.transport(c, ink, dim, haloAccent, 22)
 
-			// Right cluster: Quality badge + Collect + Style Switcher + More Drawer + Volume.
+			// Right cluster: Quality badge + Collect + More Drawer + Volume.
 			ui.Row(c).Grow(1).Basis(0).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(6).Children(func() {
 				qualityBadge(c, a.pl.Stream(), npDarkBadgeFg)
 				if tr.ProgramID != 0 {
@@ -232,7 +232,6 @@ func (a *app) npCinemaView(c *ui.Context, stage ui.Element, tr *netease.Track, a
 						a.plAdding = playlistAdding{open: true, track: *tr}
 					}
 				}
-				a.npStyleButton(c, ink, soft)
 				a.drawerButton(c, ink, soft)
 				a.volumeButton(c.Key("volume"), soft)
 			})

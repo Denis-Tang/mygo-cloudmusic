@@ -180,7 +180,6 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 							a.paneButton(c, paneCaptions, iconCaptions, "字幕", true, ink, soft)
 						}
 					}
-					a.npStyleButton(c, ink, soft)
 					a.drawerButton(c, ink, soft)
 					a.volumeButton(c.Key("volume"), soft)
 				})
@@ -236,7 +235,6 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 							a.choosePane(paneLyrics)
 						}
 					}
-					a.npStyleButton(c, ink, soft)
 					a.drawerButton(c, ink, soft)
 					a.volumeButton(c.Key("volume"), soft)
 				})

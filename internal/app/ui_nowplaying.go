@@ -51,8 +51,6 @@ func (a *app) npState(c *ui.Context) (open, settled bool) {
 			// Shown, the page brings its tools with it: opening it by the
 			// menu bar sends no pointer into the window.
 			a.npActiveAt = now
-		} else {
-			a.npStyleOpen = false
 		}
 		// A build once it is at rest: to stop painting what it covers, or
 		// itself once gone.

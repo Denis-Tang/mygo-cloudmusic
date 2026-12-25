@@ -744,84 +744,8 @@ func (a *app) styledLyricsPane(c *ui.Context, tr *netease.Track, cfg styledLyric
 	}
 }
 
-// --- Live Now Playing style switcher button & popover ---
-
-// npStyleButton places a subtle style-switcher icon button in any Now Playing
-// bar. Clicking opens a floating popover with live mini previews of the designs.
-func (a *app) npStyleButton(c *ui.Context, ink, soft ui.Color) {
-	b := barButton(c, "np-style-switch", a.npStyleOpen, "切换播放样式", ink, soft)
-	b.Expanded(a.npStyleOpen)
-	b.Children(func() {
-		ui.Icon(c, iconStyleSwitch).Size(17, 17)
-	})
-	if b.Clicked() {
-		a.npStyleOpen = !a.npStyleOpen
-	}
-	pop := popoverColors(true)
-	if a.npStyleIsLightCanvas() {
-		pop = popoverColors(false)
-	}
-	textCol := white
-	mutedCol := white.Alpha(0.60)
-	hoverBg := white.Alpha(0.08)
-	activeBg := white.Alpha(0.14)
-	if a.npStyleIsLightCanvas() {
-		textCol = npDarkInk
-		mutedCol = npDarkInk.Alpha(0.56)
-		hoverBg = npDarkInk.Alpha(0.06)
-		activeBg = npDarkInk.Alpha(0.11)
-	}
-	cur := a.settings.nowPlayingStyle()
-	accent := a.pal.accent
-	ui.PopoverBase(c.Key("np-style-popover"), b, &a.npStyleOpen, func(panel ui.Element) {
-		panel.AttachTo(b, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 12, 0).Width(284).Padding(10, 10).
-			Radius(radiusPanel).Background(pop.fill).Border(1, pop.edge).
-			Shadow(0, 18, 44, -10, ui.RGBA(0, 0, 0, 0.36)).Gap(3).
-			AlignItems(ui.Stretch).Label("播放界面样式").TransformOrigin(0.5, 1).
-			Transition(ui.ElementTransition{
-				Animation: &ui.Snappy,
-				Colors:    true,
-				Enter:     &ui.Motion{Scale: 0.94},
-				Exit:      &ui.Motion{Scale: 0.96, Y: 5},
-			})
-		slideEnter(panel, 5, ui.Snappy)
-		ui.Row(c).Padding(4, 8, 6, 8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "播放界面设计").FontSize(12).FontWeight(700).LetterSpacing(0.5).TextColor(mutedCol).Grow(1)
-			ui.Text(c, fmt.Sprintf("%d 套方案", len(npStyleOptions))).FontSize(11).TextColor(mutedCol)
-		})
-		for _, opt := range npStyleOptions {
-			selected := cur == opt.id
-			row := ui.ButtonBase(c.Key("style-"+opt.id)).Row().AlignItems(ui.Center).Gap(10).
-				Padding(7, 8).Radius(radiusRow).FocusRing(false).Label("样式：" + opt.name).Checked(selected)
-			bg := ui.Transparent
-			if selected {
-				bg = activeBg
-			} else if row.Hovered() {
-				bg = hoverBg
-			}
-			row.Background(row.AnimateColor("bg", bg, hoverFade))
-			row.Children(func() {
-				npStyleThumb(c, opt.id, 48, 30, accent, selected)
-				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, opt.name).FontSize(14).FontWeight(600).TextColor(textCol).SingleLine()
-					ui.Text(c, opt.subtitle).FontSize(11).TextColor(mutedCol).SingleLine()
-				})
-				if selected {
-					ui.Icon(c, iconCheck).Size(15, 15).TextColor(accent)
-				}
-			})
-			if row.Clicked() {
-				a.settings.NowPlayingStyle = opt.id
-				a.npStyleOpen = false
-				a.changed()
-			}
-		}
-	})
-}
-
 // npStyleThumb paints a miniature stylized architectural thumbnail of each
-// Now Playing design for both the Appearance dialog (w <= 0 fills card width)
-// and the live style popover (fixed w x h).
+// Now Playing design for the Appearance dialog (w <= 0 fills card width).
 func npStyleThumb(c *ui.Context, id string, w, h float32, accent ui.Color, selected bool) {
 	borderCol := white.Alpha(0.14)
 	if selected {
