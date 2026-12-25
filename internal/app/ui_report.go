@@ -59,7 +59,7 @@ func (a *app) homeCampaignBanner(c *ui.Context) {
 						})
 					}
 				})
-				ui.Text(c, camp.Subtitle).FontSize(13.5).TextColor(reportMuted).SingleLine()
+				ui.Text(c, camp.Subtitle).FontSize(13).TextColor(reportMuted).SingleLine()
 			})
 			openBtn := ui.ButtonBase(c.Key("open-annual-report")).Height(36).PaddingX(18).Radius(radiusPill).
 				Center().FocusRing(false).Label("查看年度报告").TextColor(ui.Hex("#2A1015"))
@@ -267,7 +267,7 @@ func (a *app) reportTopChrome(c *ui.Context) {
 				ui.Icon(c, iconSparkle).Size(18, 18).TextColor(reportGold)
 				ui.Text(c, title).FontSize(15).FontWeight(700).TextColor(reportInk)
 				ui.Box(c).Padding(3, 10).Radius(radiusPill).Background(ui.RGBA(255, 240, 224, 0.1)).Children(func() {
-					ui.Text(c, "纯本机数据生成 · 零云端上传").FontSize(11.5).TextColor(reportMuted)
+					ui.Text(c, "纯本机数据生成 · 零云端上传").FontSize(12).TextColor(reportMuted)
 				})
 			})
 			closeBtn := ui.ButtonBase(c.Key("close-annual-report")).Size(36, 36).Radius(radiusPill).
@@ -351,8 +351,8 @@ func (a *app) reportSlideCover(c *ui.Context, rep *report.Report) {
 			})
 		}
 		ui.Text(c, fmt.Sprintf("%d", rep.Campaign.Year)).FontSize(88).FontWeight(800).
-			TextColor(reportGold).LetterSpacing(-2).FontFeatures("tnum")
-		ui.Text(c, rep.Campaign.Title).FontSize(34).FontWeight(800).TextColor(reportInk)
+			TextColor(reportGold).LetterSpacing(-2).LineHeight(1.05).FontFeatures("tnum")
+		ui.Text(c, rep.Campaign.Title).FontSize(34).FontWeight(800).LetterSpacing(-0.6).LineHeight(1.18).TextColor(reportInk)
 		ui.Text(c, rep.Campaign.Subtitle).FontSize(16).TextColor(reportMuted)
 		ui.Box(c).Height(12)
 		a.reportGoldButton(c, "report-start", "翻开这一年的声音", a.reportNext)
@@ -364,9 +364,9 @@ func (a *app) reportSlideEmpty(c *ui.Context, rep *report.Report) {
 		Background(reportCardBG).Border(1, reportCardEd).Children(func() {
 		ui.Icon(c, iconHeadset).Size(42, 42).TextColor(reportGold)
 		ui.Text(c, fmt.Sprintf("本机还没有 %d 年的听歌足迹", rep.Campaign.Year)).
-			FontSize(24).FontWeight(700).TextColor(reportInk)
+			FontSize(24).FontWeight(700).LetterSpacing(-0.4).LineHeight(1.2).TextColor(reportInk)
 		ui.Text(c, "MyGo 云音乐严格只在本机记录本客户端内播放的曲目，绝不上传云端。\n从现在起，你听过的每一首歌都会安安静静保存在你的硬盘里，明年春节前为你呈现完整的年度回响。").
-			FontSize(15).TextColor(reportMuted).LineHeight(1.6)
+			FontSize(15).TextColor(reportMuted).LineHeight(1.6).MaxWidth(640)
 		ui.Box(c).Height(6)
 		a.reportGoldButton(c, "report-empty-close", "去听几首歌", a.closeAnnualReport)
 	})
@@ -377,7 +377,7 @@ func (a *app) reportSlideOverview(c *ui.Context, rep *report.Report) {
 		ui.Column(c).Gap(6).Children(func() {
 			ui.Text(c, fmt.Sprintf("%d 年，你与音乐相伴了", rep.Campaign.Year)).FontSize(18).TextColor(reportMuted)
 			ui.Text(c, report.FormatDurationCN(rep.TotalDuration)).FontSize(50).FontWeight(800).
-				TextColor(reportGold).FontFeatures("tnum")
+				LetterSpacing(-1.0).LineHeight(1.1).TextColor(reportGold).FontFeatures("tnum")
 		})
 		ui.Row(c).Gap(16).Children(func() {
 			a.reportStatTile(c, "累计播放", fmt.Sprintf("%d 次", rep.TotalPlays), fmt.Sprintf("涵盖 %d 首不同曲目", rep.UniqueTracks))
@@ -390,7 +390,7 @@ func (a *app) reportSlideOverview(c *ui.Context, rep *report.Report) {
 				ui.Icon(c, iconNote).Size(22, 22).TextColor(reportAmber).Shrink(0)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, fmt.Sprintf("%s %s · 这一年在本客户端听的第一首歌", rep.FirstPlay.Date, rep.FirstPlay.Clock)).
-						FontSize(12.5).TextColor(reportFaint)
+						FontSize(13).FontFeatures("tnum").TextColor(reportFaint)
 					ui.Text(c, fmt.Sprintf("《%s》— %s", rep.FirstPlay.Track.Name, rep.FirstPlay.Track.Artist)).
 						FontSize(16).FontWeight(600).TextColor(reportInk).SingleLine()
 				})
@@ -420,15 +420,15 @@ func (a *app) reportSlideAnnualTrack(c *ui.Context, rep *report.Report) {
 				}
 			})
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(10).Children(func() {
-				ui.Text(c, tr.Name).FontSize(30).FontWeight(800).TextColor(reportInk).MaxLines(2).LineHeight(1.2)
+				ui.Text(c, tr.Name).FontSize(30).FontWeight(800).LetterSpacing(-0.6).TextColor(reportInk).MaxLines(2).LineHeight(1.2)
 				if tr.Artist != "" {
 					ui.Text(c, tr.Artist).FontSize(17).TextColor(reportMuted).SingleLine()
 				}
 				ui.Text(c, fmt.Sprintf("这一年一共听了 %d 次，累计 %s", tr.Plays, report.FormatDurationCN(tr.Duration))).
-					FontSize(15).TextColor(reportGold)
+					FontSize(15).FontFeatures("tnum").TextColor(reportGold)
 				if tr.MaxOneDay >= 3 {
 					ui.Text(c, fmt.Sprintf("%s 那天循环了 %d 遍，大概是很特别的一天吧", tr.MaxDayDate, tr.MaxOneDay)).
-						FontSize(13.5).TextColor(reportMuted)
+						FontSize(13).FontFeatures("tnum").TextColor(reportMuted)
 				}
 				ui.Row(c).Margin(6, 0, 0, 0).Children(func() {
 					a.reportGoldButton(c, "play-annual-track", "重温这首歌", func() {
@@ -443,7 +443,7 @@ func (a *app) reportSlideAnnualTrack(c *ui.Context, rep *report.Report) {
 				AlignItems(ui.Center).Gap(12).Children(func() {
 				ui.Icon(c, iconRepeat1).Size(18, 18).TextColor(reportAmber)
 				ui.Text(c, fmt.Sprintf("单日最高单曲循环：%s 循环了 %d 遍《%s》", sr.Date, sr.Plays, sr.Track.Name)).
-					FontSize(14).TextColor(reportInk).SingleLine()
+					FontSize(14).FontFeatures("tnum").TextColor(reportInk).SingleLine()
 			})
 		}
 	})
@@ -467,7 +467,7 @@ func (a *app) reportSlideTopList(c *ui.Context, rep *report.Report) {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Text(c, fmt.Sprintf("%d", i+1)).Width(18).FontSize(14).FontWeight(700).
 							TextColor(reportAmber).FontFeatures("tnum")
-						ui.Text(c, tr.Name).FontSize(14.5).FontWeight(600).TextColor(reportInk).
+						ui.Text(c, tr.Name).FontSize(15).FontWeight(600).TextColor(reportInk).
 							Grow(1).Shrink(1).MinWidth(0).SingleLine()
 						ui.Text(c, fmt.Sprintf("%d 次", tr.Plays)).FontSize(13).TextColor(reportMuted).FontFeatures("tnum")
 					})
@@ -505,7 +505,7 @@ func (a *app) reportSlideClock(c *ui.Context, rep *report.Report) {
 		ui.Column(c).Gap(4).Children(func() {
 			ui.Text(c, "你的声音作息").FontSize(16).FontWeight(600).TextColor(reportAmber)
 			ui.Text(c, fmt.Sprintf("最常在 %02d:00（%s）戴上耳机", rep.PeakHour, rep.PeakPeriodLabel)).
-				FontSize(28).FontWeight(800).TextColor(reportInk)
+				FontSize(28).FontWeight(800).LetterSpacing(-0.5).LineHeight(1.2).FontFeatures("tnum").TextColor(reportInk)
 		})
 		// 24-hour distribution bar chart drawn directly on a Canvas/Painter.
 		ui.Column(c).Padding(20, 22).Radius(radiusPanel).Background(reportCardBG).Border(1, reportCardEd).Gap(10).Children(func() {
@@ -536,7 +536,7 @@ func (a *app) reportSlideClock(c *ui.Context, rep *report.Report) {
 			})
 			ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
 				for _, label := range []string{"00:00", "06:00", "12:00", "18:00", "23:00"} {
-					ui.Text(c, label).FontSize(11.5).TextColor(reportFaint).FontFeatures("tnum")
+					ui.Text(c, label).FontSize(12).TextColor(reportFaint).FontFeatures("tnum")
 				}
 			})
 		})
@@ -547,9 +547,9 @@ func (a *app) reportSlideClock(c *ui.Context, rep *report.Report) {
 				ui.Icon(c, iconSparkle).Size(20, 20).TextColor(reportGold).Shrink(0)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Text(c, fmt.Sprintf("这一年有 %d 次深夜听歌 · 最晚的一次在 %s 凌晨 %s", rep.LateNightCount, ln.Date, ln.Clock)).
-						FontSize(13).TextColor(reportAmber)
+						FontSize(13).FontFeatures("tnum").TextColor(reportAmber)
 					ui.Text(c, fmt.Sprintf("那天陪你到深夜的是《%s》— %s", ln.Track.Name, ln.Track.Artist)).
-						FontSize(15.5).FontWeight(600).TextColor(reportInk).SingleLine()
+						FontSize(16).FontWeight(600).TextColor(reportInk).SingleLine()
 				})
 			})
 		} else if rep.BusiestDay != nil {
@@ -558,7 +558,7 @@ func (a *app) reportSlideClock(c *ui.Context, rep *report.Report) {
 				AlignItems(ui.Center).Gap(12).Children(func() {
 				ui.Icon(c, iconHeadset).Size(20, 20).TextColor(reportGold)
 				ui.Text(c, fmt.Sprintf("听歌最多的一天是 %s，一共听了 %d 次（%s）", bd.Date, bd.Plays, report.FormatDurationCN(bd.Duration))).
-					FontSize(15).TextColor(reportInk)
+					FontSize(15).FontFeatures("tnum").TextColor(reportInk)
 			})
 		}
 	})
@@ -572,7 +572,7 @@ func (a *app) reportSlideMonthsAndSources(c *ui.Context, rep *report.Report) {
 			if rep.PeakMonth > 0 {
 				headline = fmt.Sprintf("%d 月是你听歌最热烈的月份", rep.PeakMonth)
 			}
-			ui.Text(c, headline).FontSize(28).FontWeight(800).TextColor(reportInk)
+			ui.Text(c, headline).FontSize(28).FontWeight(800).LetterSpacing(-0.5).LineHeight(1.2).TextColor(reportInk)
 		})
 		// 12-month bar chart
 		ui.Column(c).Padding(18, 22).Radius(radiusPanel).Background(reportCardBG).Border(1, reportCardEd).Gap(10).Children(func() {
@@ -600,7 +600,7 @@ func (a *app) reportSlideMonthsAndSources(c *ui.Context, rep *report.Report) {
 			})
 			ui.Row(c).Justify(ui.SpaceBetween).Children(func() {
 				for m := 1; m <= 12; m++ {
-					ui.Text(c, fmt.Sprintf("%d月", m)).FontSize(11.5).TextColor(reportFaint).FontFeatures("tnum")
+					ui.Text(c, fmt.Sprintf("%d月", m)).FontSize(12).TextColor(reportFaint).FontFeatures("tnum")
 				}
 			})
 		})
@@ -624,7 +624,7 @@ func (a *app) reportSlideMonthsAndSources(c *ui.Context, rep *report.Report) {
 					ui.Row(c.Key(s.Source)).AlignItems(ui.Center).Gap(8).Children(func() {
 						ui.Box(c).Size(10, 10).Radius(5).Background(sourceColor(s.Source))
 						ui.Text(c, fmt.Sprintf("%s %.0f%%（%d 次）", s.Label, s.Share*100, s.Plays)).
-							FontSize(13.5).TextColor(reportInk).FontFeatures("tnum")
+							FontSize(14).TextColor(reportInk).FontFeatures("tnum")
 					})
 				}
 			})
@@ -640,13 +640,13 @@ func (a *app) reportSlideSummary(c *ui.Context, rep *report.Report) {
 				ui.Text(c, fmt.Sprintf("%d 年度音乐关键词", rep.Campaign.Year)).FontSize(14).FontWeight(600).TextColor(reportAmber)
 				ui.Text(c, "MyGo 云音乐 · 纯本机统计").FontSize(12).TextColor(reportFaint)
 			})
-			ui.Text(c, rep.Persona.Title).FontSize(40).FontWeight(800).TextColor(reportGold)
-			ui.Text(c, rep.Persona.Tagline).FontSize(15.5).TextColor(reportInk).LineHeight(1.5)
+			ui.Text(c, rep.Persona.Title).FontSize(40).FontWeight(800).LetterSpacing(-0.8).LineHeight(1.15).TextColor(reportGold)
+			ui.Text(c, rep.Persona.Tagline).FontSize(16).TextColor(reportInk).LineHeight(1.5)
 			ui.Row(c).Gap(8).Wrap().Children(func() {
 				for _, tag := range rep.Persona.Tags {
 					ui.Box(c.Key(tag)).Padding(4, 12).Radius(radiusPill).
 						Background(ui.RGBA(242, 184, 102, 0.16)).Border(1, ui.RGBA(242, 184, 102, 0.32)).Children(func() {
-						ui.Text(c, tag).FontSize(12.5).FontWeight(600).TextColor(reportGold)
+						ui.Text(c, tag).FontSize(13).FontWeight(600).TextColor(reportGold)
 					})
 				}
 			})
@@ -728,8 +728,8 @@ func (a *app) reportPosterView(c *ui.Context, rep *report.Report) {
 			})
 
 			ui.Column(c).Gap(8).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d 年度听歌报告", rep.Campaign.Year)).FontSize(54).FontWeight(800).TextColor(reportGold)
-				ui.Text(c, rep.Persona.Title).FontSize(40).FontWeight(800).TextColor(reportInk)
+				ui.Text(c, fmt.Sprintf("%d 年度听歌报告", rep.Campaign.Year)).FontSize(54).FontWeight(800).LetterSpacing(-1.2).LineHeight(1.12).TextColor(reportGold)
+				ui.Text(c, rep.Persona.Title).FontSize(40).FontWeight(800).LetterSpacing(-0.8).LineHeight(1.15).TextColor(reportInk)
 				ui.Text(c, rep.Persona.Tagline).FontSize(22).TextColor(reportMuted).LineHeight(1.5)
 			})
 
@@ -743,9 +743,9 @@ func (a *app) reportPosterView(c *ui.Context, rep *report.Report) {
 			if rep.AnnualTrack != nil {
 				ui.Column(c).Padding(30).Radius(24).Background(reportCardBG).Border(1.5, reportCardEd).Gap(10).Children(func() {
 					ui.Text(c, "年度最爱单曲").FontSize(20).FontWeight(600).TextColor(reportAmber)
-					ui.Text(c, rep.AnnualTrack.Name).FontSize(36).FontWeight(800).TextColor(reportInk).MaxLines(2)
+					ui.Text(c, rep.AnnualTrack.Name).FontSize(36).FontWeight(800).LetterSpacing(-0.7).LineHeight(1.18).TextColor(reportInk).MaxLines(2)
 					ui.Text(c, fmt.Sprintf("%s · 全年循环 %d 次（%s）", rep.AnnualTrack.Artist, rep.AnnualTrack.Plays, report.FormatDurationCN(rep.AnnualTrack.Duration))).
-						FontSize(20).TextColor(reportMuted)
+						FontSize(20).FontFeatures("tnum").TextColor(reportMuted)
 				})
 			}
 
@@ -793,9 +793,9 @@ func posterStatCard(c *ui.Context, label, value string) {
 
 func (a *app) reportStatTile(c *ui.Context, title, value, sub string) {
 	ui.Column(c).Grow(1).Padding(20).Radius(radiusCard).Background(reportCardBG).Border(1, reportCardEd).Gap(6).Children(func() {
-		ui.Text(c, title).FontSize(13.5).TextColor(reportMuted)
+		ui.Text(c, title).FontSize(14).TextColor(reportMuted)
 		ui.Text(c, value).FontSize(30).FontWeight(800).TextColor(reportInk).FontFeatures("tnum")
-		ui.Text(c, sub).FontSize(12.5).TextColor(reportFaint).SingleLine()
+		ui.Text(c, sub).FontSize(13).TextColor(reportFaint).SingleLine()
 	})
 }
 

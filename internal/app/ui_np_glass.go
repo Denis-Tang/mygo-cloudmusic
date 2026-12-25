@@ -129,7 +129,7 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).AlignItems(ui.Start).Children(func() {
 						ui.Text(c, tr.Name).FontSize(22).FontWeight(700).LetterSpacing(-0.3).
 							SingleLine().TextColor(ink)
-						a.artistLinks(c, tr, soft, ink).FontSize(14.5).SingleLine()
+						a.artistLinks(c, tr, soft, ink).FontSize(15).SingleLine()
 					})
 					if tr.ID > 0 || tr.ProgramID != 0 {
 						a.likeButton(c.Key("like"), tr, 20, soft, likeTint)
@@ -180,7 +180,6 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 							a.paneButton(c, paneCaptions, iconCaptions, "字幕", true, ink, soft)
 						}
 					}
-					a.npStyleButton(c, ink, soft)
 					a.drawerButton(c, ink, soft)
 					a.volumeButton(c.Key("volume"), soft)
 				})
@@ -236,7 +235,6 @@ func (a *app) npGlassView(c *ui.Context, stage ui.Element, tr *netease.Track, ar
 							a.choosePane(paneLyrics)
 						}
 					}
-					a.npStyleButton(c, ink, soft)
 					a.drawerButton(c, ink, soft)
 					a.volumeButton(c.Key("volume"), soft)
 				})

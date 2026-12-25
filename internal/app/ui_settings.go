@@ -124,7 +124,7 @@ func (a *app) settingsView(c *ui.Context) {
 			ui.Column(c.Key("filter-date")).Padding(15, 20).Gap(10).Children(func() {
 				ui.Column(c).Gap(3).Children(func() {
 					ui.Text(c, "发行日期过滤（2026-02-27 起）").FontSize(15).FontWeight(500)
-					ui.Text(c, "选择需要按发行日期过滤新歌的播放场景").FontSize(13.5).TextColor(p.muted).LineHeight(1.5)
+					ui.Text(c, "选择需要按发行日期过滤新歌的播放场景").FontSize(13).TextColor(p.muted).LineHeight(1.5)
 				})
 				ui.Row(c).Gap(20).Wrap().AlignItems(ui.Center).Children(func() {
 					ui.Box(c.Key("filter-daily")).Children(func() {

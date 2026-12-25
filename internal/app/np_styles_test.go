@@ -83,9 +83,9 @@ func newStyledNowPlayingApp(style string) *app {
 	return a
 }
 
-// Switching styles from Now Playing's live popover updates the view immediately
-// and persists the choice across a settings reload.
-func TestNowPlayingStyleSwitcherPersistsAndSwitchesLive(t *testing.T) {
+// Switching styles from the Appearance dialog updates Now Playing immediately,
+// persists across a settings reload, and Now Playing itself never shows a style switcher button.
+func TestNowPlayingStyleSwitcherLivesOnlyInAppearance(t *testing.T) {
 	a := newStyledNowPlayingApp(npStylePoster)
 	a.settings.path = filepath.Join(t.TempDir(), "settings.json")
 	tt := nowPlayingFrameAt(t, a, 1280, 720)
@@ -97,21 +97,24 @@ func TestNowPlayingStyleSwitcherPersistsAndSwitchesLive(t *testing.T) {
 		id    string
 		label string
 	}{
-		{npStyleGlass, "样式：流光玻璃"},
-		{npStyleCinema, "样式：声景剧场"},
-		{npStylePoster, "样式：沉浸海报"},
+		{npStyleGlass, "播放页样式：流光玻璃"},
+		{npStyleCinema, "播放页样式：声景剧场"},
+		{npStylePoster, "播放页样式：沉浸海报"},
 	} {
-		if err := tt.Click("切换播放样式"); err != nil {
-			t.Fatalf("open switcher before %s: %v", opt.id, err)
+		// Now Playing must not expose a live style-switcher button.
+		if _, found := tt.Find("切换播放样式"); found {
+			t.Fatalf("style %q unexpectedly rendered 切换播放样式 button in Now Playing", a.settings.nowPlayingStyle())
 		}
-		tt.Advance(220 * time.Millisecond)
+		a.openAppearance()
+		tt.Advance(250 * time.Millisecond)
 		tt.Frame()
-		if !a.npStyleOpen {
-			t.Fatalf("style popover did not open before %s", opt.id)
-		}
+		tt.Scroll(640, 360, 0, 500)
+		tt.Frame()
 		if err := tt.Click(opt.label); err != nil {
-			t.Fatalf("select %s: %v", opt.label, err)
+			t.Fatalf("select %s in Appearance: %v", opt.label, err)
 		}
+		a.appearanceOpen = false
+		a.nowPlaying = true
 		tt.Advance(300 * time.Millisecond)
 		tt.Frame()
 		if a.crashed != "" {
@@ -119,9 +122,6 @@ func TestNowPlayingStyleSwitcherPersistsAndSwitchesLive(t *testing.T) {
 		}
 		if a.settings.nowPlayingStyle() != opt.id {
 			t.Fatalf("style = %q, want %q", a.settings.nowPlayingStyle(), opt.id)
-		}
-		if a.npStyleOpen {
-			t.Fatalf("style popover stayed open after selecting %s", opt.id)
 		}
 		raw, err := os.ReadFile(a.settings.path)
 		if err != nil {
@@ -505,24 +505,13 @@ func TestNowPlayingStylesVisualAudit(t *testing.T) {
 		save(name, tt)
 	}
 
-	// 1. Default Poster with integrated live switcher popover.
+	// 1. Default Poster.
 	renderScene("01-poster-warm-16x9", npStylePoster, warmImg, true, 1280, 720, nil)
-	renderScene("01-poster-popover-16x9", npStylePoster, warmImg, true, 1280, 720, func(a *app, tt *ui.Tester) {
-		_ = tt.Click("切换播放样式")
-		tt.Frame()
-		tt.Advance(250 * time.Millisecond)
-	})
 
-	// 2. Liquid Glass across Dark, Light, Neon, Popover, Drawer, and Square compact.
+	// 2. Liquid Glass across Dark, Light, Neon, Drawer, and Square compact.
 	renderScene("02-glass-dark-16x9", npStyleGlass, warmImg, true, 1280, 720, nil)
 	renderScene("02-glass-light-16x9", npStyleGlass, lightImg, false, 1280, 720, nil)
 	renderScene("02-glass-neon-16x9", npStyleGlass, neonImg, true, 1280, 720, nil)
-	renderScene("02-glass-popover-16x9", npStyleGlass, neonImg, true, 1280, 720, func(a *app, tt *ui.Tester) {
-		_ = tt.Click("切换播放样式")
-		tt.Frame()
-		tt.Advance(250 * time.Millisecond)
-		seedVisualSpectrum(a, tt.Now())
-	})
 	renderScene("02-glass-drawer-light-16x9", npStyleGlass, lightImg, false, 1280, 720, func(a *app, tt *ui.Tester) {
 		a.choosePane(paneQueue)
 		tt.Frame()

@@ -36,16 +36,16 @@ func (a *app) event(c *ui.Context, e *netease.Event) {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			a.cover(c, e.User.AvatarURL, 120, 40, 20)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Text(c, e.User.Nickname).FontSize(16).SingleLine()
-				ui.Text(c, time.UnixMilli(e.Time).Format("2006-01-02 15:04")).FontSize(14).TextColor(p.faint)
+				ui.Text(c, e.User.Nickname).FontSize(15).FontWeight(600).SingleLine()
+				ui.Text(c, time.UnixMilli(e.Time).Format("2006-01-02 15:04")).FontSize(13).FontFeatures("tnum").TextColor(p.faint)
 			})
 		})
 		ct := &e.Content
 		if msg := strings.TrimSpace(ct.Msg); msg != "" {
-			ui.Text(c, msg).FontSize(17).LineHeight(1.6)
+			ui.Text(c, msg).FontSize(15).LineHeight(1.6).MaxWidth(640)
 		}
 		if ct.Forwarded != "" {
-			ui.Text(c, ct.Forwarded).FontSize(16).LineHeight(1.5).TextColor(p.muted).Padding(10, 12).Radius(radiusTile).Background(p.hover)
+			ui.Text(c, ct.Forwarded).FontSize(14).LineHeight(1.5).MaxWidth(640).TextColor(p.muted).Padding(10, 12).Radius(radiusTile).Background(p.hover)
 		}
 		if len(e.Pictures) > 0 {
 			ui.Grid(c).Columns(3).Gap(8).MaxWidth(480).Children(func() {
@@ -66,10 +66,10 @@ func (a *app) event(c *ui.Context, e *netease.Event) {
 		case ct.Artist != nil:
 			a.shared(c, ct.Artist.Name, "歌手", ct.Artist.Avatar, route{page: pageArtist, id: ct.Artist.ID})
 		case ct.Video:
-			ui.Text(c, "分享了视频，暂不支持在应用内观看").FontSize(15).TextColor(p.muted)
+			ui.Text(c, "分享了视频，暂不支持在应用内观看").FontSize(14).TextColor(p.muted)
 		}
 		ui.Text(c, fmt.Sprintf("%s 赞 · %s 评论 · %s 转发", count(e.Info.LikedCount), count(e.Info.CommentCount), count(e.Info.ShareCount))).
-			FontSize(12).TextColor(p.muted)
+			FontSize(12).FontFeatures("tnum").TextColor(p.muted)
 	})
 }
 

@@ -47,7 +47,7 @@ func updateBlocks(c *ui.Context, p palette, blocks []updatefront.Block, top bool
 			}
 			text := ui.RichText(c).FontSize(15).LineHeight(1.5).Selectable()
 			if block.Kind == updatefront.Heading {
-				text.FontSize(17).FontWeight(650)
+				text.FontSize(17).FontWeight(650).LineHeight(1.25).LetterSpacing(-0.3).Margin(8, 0, -6, 0)
 			}
 			text.Children(func() { updateInlines(c, p, block.Inlines) })
 		}
@@ -59,7 +59,7 @@ func updateInlines(c *ui.Context, p palette, runs []updatefront.Inline) {
 		children := func() { updateInlines(c, p, run.Children) }
 		switch run.Kind {
 		case updatefront.CodeSpan:
-			ui.Text(c, run.Text).Font("monospace").TextBackground(p.hover)
+			ui.Text(c, run.Text).Font("monospace").FontSize(13).TextBackground(p.hover)
 		case updatefront.Strong:
 			ui.RichText(c).Bold().Children(children)
 		case updatefront.Emphasis:

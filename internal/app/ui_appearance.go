@@ -111,7 +111,7 @@ func (a *app) appearanceView(c *ui.Context) {
 		settingsGroup(c, p, "播放页设计", func() {
 			cur := s.nowPlayingStyle()
 			ui.Column(c.Key("np-style-grid")).Padding(16, 18, 18, 18).Gap(12).Children(func() {
-				ui.Text(c, "选择正在播放页面的视觉语言，也可在播放页工具栏随时实时切换").FontSize(13).TextColor(p.muted).LineHeight(1.45)
+				ui.Text(c, "选择正在播放页面的视觉语言").FontSize(13).TextColor(p.muted).LineHeight(1.45)
 				ui.Row(c.Key("np-style-row")).Gap(10).AlignItems(ui.Stretch).Children(func() {
 					for _, opt := range npStyleOptions {
 						selected := cur == opt.id
@@ -138,7 +138,7 @@ func (a *app) appearanceView(c *ui.Context) {
 									}
 								})
 								ui.Text(c, opt.en).FontSize(10).FontWeight(600).LetterSpacing(0.6).TextColor(p.faint).SingleLine()
-								ui.Text(c, opt.subtitle).FontSize(11.5).TextColor(p.muted).LineHeight(1.38).MaxLines(2).Margin(2, 0, 0, 0)
+								ui.Text(c, opt.subtitle).FontSize(12).TextColor(p.muted).LineHeight(1.38).MaxLines(2).Margin(2, 0, 0, 0)
 							})
 						})
 						if card.Clicked() && !selected {
@@ -202,7 +202,7 @@ func settingsRow(c *ui.Context, p palette, label, desc string, control func()) {
 			control()
 		})
 		if desc != "" {
-			ui.Text(c, desc).FontSize(13.5).TextColor(p.muted).LineHeight(1.5)
+			ui.Text(c, desc).FontSize(13).TextColor(p.muted).LineHeight(1.5)
 		}
 	})
 }

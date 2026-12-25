@@ -250,7 +250,7 @@ func (a *app) searchOverviewBody(c *ui.Context) {
 		match.Children(func() {
 			a.cover(c, al.PicURL, 180, 72, radiusTile)
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
-				ui.Text(c, al.Name).FontSize(20).FontWeight(700).MaxLines(2)
+				ui.Text(c, al.Name).FontSize(20).FontWeight(700).LetterSpacing(-0.3).LineHeight(1.25).MaxLines(2)
 				ui.Text(c, al.ArtistNames()).FontSize(15).TextColor(a.pal.faint).SingleLine()
 			})
 		})

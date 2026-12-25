@@ -260,7 +260,7 @@ func (a *app) programRow(c *ui.Context, d *podcastData, i int, cur *netease.Trac
 			if playing {
 				title.TextColor(p.accent)
 			}
-			ui.Text(c, time.UnixMilli(pr.CreateTime).Format("2006-01-02")).FontSize(14).TextColor(p.faint)
+			ui.Text(c, time.UnixMilli(pr.CreateTime).Format("2006-01-02")).FontSize(14).FontFeatures("tnum").TextColor(p.faint)
 		})
 		if playing {
 			a.nowPlayingBars(c)
@@ -277,7 +277,7 @@ func (a *app) programRow(c *ui.Context, d *podcastData, i int, cur *netease.Trac
 				})
 			}
 		})
-		ui.Text(c, clock(time.Duration(pr.Duration)*time.Millisecond)).FontSize(14).FontFeatures("tnum").TextColor(p.faint)
+		ui.Text(c, clock(time.Duration(pr.Duration)*time.Millisecond)).FontSize(14).FontFeatures("tnum").TextColor(p.faint).Width(52).TextAlign(ui.End)
 	})
 	if row.Clicked() {
 		a.playProgram(d, i)

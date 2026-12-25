@@ -731,7 +731,7 @@ func (a *app) introduction(c *ui.Context, text string) {
 	if text == "" {
 		return
 	}
-	section := ui.Column(c.Key("introduction")).Gap(4).Margin(2, 0, 0, 0)
+	section := ui.Column(c.Key("introduction")).Gap(4).Margin(2, 0, 0, 0).MaxWidth(640)
 	expanded := ui.Local(section, "expanded", func() bool { return false })
 	section.Children(func() {
 		shown := text

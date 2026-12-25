@@ -291,25 +291,25 @@ func (a *app) commentRow(c *ui.Context, cm *netease.Comment, now time.Time) {
 		a.avatar(c, cm.User.AvatarURL, 34, white.Alpha(0.1))
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(6).Children(func() {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, cm.User.Nickname).FontSize(15).TextColor(white.Alpha(0.82)).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, cm.User.Nickname).FontSize(14).FontWeight(600).TextColor(white.Alpha(0.82)).SingleLine().Shrink(1).MinWidth(0)
 				ui.Spacer(c)
 				a.commentLike(c.Key("like"), cm)
 			})
-			ui.Text(c, cm.Content).FontSize(14).LineHeight(1.55).TextColor(white)
+			ui.Text(c, cm.Content).FontSize(15).LineHeight(1.55).TextColor(white)
 			if len(cm.BeReplied) > 0 {
 				r := cm.BeReplied[0]
 				ui.Box(c).Padding(8, 12).Radius(radiusTile).Background(white.Alpha(0.07)).Children(func() {
 					ui.RichText(c,
 						ui.Span{Text: "@" + r.User.Nickname + "：", Color: white.Alpha(0.82), Weight: 600},
 						ui.Span{Text: r.Content, Color: white.Alpha(0.82)},
-					).FontSize(16).LineHeight(1.5).MaxLines(3)
+					).FontSize(13).LineHeight(1.5).MaxLines(3)
 				})
 			}
 			meta := commentTime(time.UnixMilli(cm.Time), now)
 			if loc := cm.IPLocation.Location; loc != "" {
 				meta += " · " + loc
 			}
-			ui.Text(c, meta).FontSize(14).TextColor(white.Alpha(0.64))
+			ui.Text(c, meta).FontSize(12).FontFeatures("tnum").TextColor(white.Alpha(0.64))
 		})
 	})
 }
@@ -338,7 +338,7 @@ func (a *app) commentLike(c *ui.Context, cm *netease.Comment) {
 		}
 		ui.Icon(c, icon).Size(13, 13)
 		if cm.LikedCount > 0 {
-			ui.Text(c, count(cm.LikedCount)).FontSize(14).FontFeatures("tnum")
+			ui.Text(c, count(cm.LikedCount)).FontSize(13).FontFeatures("tnum")
 		}
 	})
 	if b.Clicked() {
