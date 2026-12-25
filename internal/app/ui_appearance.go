@@ -138,7 +138,7 @@ func (a *app) appearanceView(c *ui.Context) {
 									}
 								})
 								ui.Text(c, opt.en).FontSize(10).FontWeight(600).LetterSpacing(0.6).TextColor(p.faint).SingleLine()
-								ui.Text(c, opt.subtitle).FontSize(11.5).TextColor(p.muted).LineHeight(1.38).MaxLines(2).Margin(2, 0, 0, 0)
+								ui.Text(c, opt.subtitle).FontSize(12).TextColor(p.muted).LineHeight(1.38).MaxLines(2).Margin(2, 0, 0, 0)
 							})
 						})
 						if card.Clicked() && !selected {
@@ -202,7 +202,7 @@ func settingsRow(c *ui.Context, p palette, label, desc string, control func()) {
 			control()
 		})
 		if desc != "" {
-			ui.Text(c, desc).FontSize(13.5).TextColor(p.muted).LineHeight(1.5)
+			ui.Text(c, desc).FontSize(13).TextColor(p.muted).LineHeight(1.5)
 		}
 	})
 }

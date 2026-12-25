@@ -49,7 +49,7 @@ func (a *app) npCinemaView(c *ui.Context, stage ui.Element, tr *netease.Track, a
 		if r := a.pl.Radio(); r != "" {
 			a.radioChip(c, r, ink)
 		} else {
-			ui.Text(c, tr.Name+"  ·  "+tr.ArtistNames()).FontSize(12.5).FontWeight(500).
+			ui.Text(c, tr.Name+"  ·  "+tr.ArtistNames()).FontSize(13).FontWeight(500).
 				LetterSpacing(0.4).TextColor(white.Alpha(0.46)).SingleLine().Shrink(1).MinWidth(0)
 		}
 	})
@@ -179,12 +179,12 @@ func (a *app) npCinemaView(c *ui.Context, stage ui.Element, tr *netease.Track, a
 			if a.coverScrub.active || a.coverScrub.held {
 				pos = secs(a.coverScrub.v)
 			}
-			ui.Text(c, clock(pos)).Font(deckMonoFont()).FontSize(11.5).FontWeight(500).
+			ui.Text(c, clock(pos)).Font(deckMonoFont()).FontSize(12).FontWeight(500).
 				FontFeatures("tnum").TextColor(dim).SingleLine()
 			ui.Box(c).Grow(1).Children(func() {
 				a.scrubber(c.Key("fc-scrub"), &a.coverScrub, white.Alpha(0.16), haloAccent, 14)
 			})
-			ui.Text(c, clock(a.pl.Duration())).Font(deckMonoFont()).FontSize(11.5).FontWeight(500).
+			ui.Text(c, clock(a.pl.Duration())).Font(deckMonoFont()).FontSize(12).FontWeight(500).
 				FontFeatures("tnum").TextColor(dim).SingleLine()
 		})
 
@@ -206,8 +206,8 @@ func (a *app) npCinemaView(c *ui.Context, stage ui.Element, tr *netease.Track, a
 						p.Stroke(rc, white.Alpha(0.24), 8, 0.9)
 					})
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, tr.Name).FontSize(14.5).FontWeight(600).TextColor(ink).SingleLine()
-					a.artistLinks(c, tr, soft, ink).FontSize(12.5).SingleLine()
+					ui.Text(c, tr.Name).FontSize(15).FontWeight(600).TextColor(ink).SingleLine()
+					a.artistLinks(c, tr, soft, ink).FontSize(13).SingleLine()
 				})
 				if tr.ID > 0 || tr.ProgramID != 0 {
 					a.likeButton(c.Key("like"), tr, 18, soft, likeTint)

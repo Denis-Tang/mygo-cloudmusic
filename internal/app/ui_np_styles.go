@@ -803,7 +803,7 @@ func (a *app) npStyleButton(c *ui.Context, ink, soft ui.Color) {
 			row.Children(func() {
 				npStyleThumb(c, opt.id, 48, 30, accent, selected)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).AlignItems(ui.Start).Children(func() {
-					ui.Text(c, opt.name).FontSize(13.5).FontWeight(600).TextColor(textCol).SingleLine()
+					ui.Text(c, opt.name).FontSize(14).FontWeight(600).TextColor(textCol).SingleLine()
 					ui.Text(c, opt.subtitle).FontSize(11).TextColor(mutedCol).SingleLine()
 				})
 				if selected {

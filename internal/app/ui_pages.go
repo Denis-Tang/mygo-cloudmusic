@@ -292,7 +292,7 @@ func (a *app) mediaCard(c *ui.Context, name, cover string, playCount float64, su
 				ui.Row(c).Absolute().Top(8).Right(8).Padding(2, 7).Radius(radiusPill).Gap(3).AlignItems(ui.Center).
 					Background(ui.RGBA(0, 0, 0, 0.35)).TextColor(ui.RGB(255, 255, 255)).Children(func() {
 					ui.Icon(c, iconHeadset).Size(10, 10)
-					ui.Text(c, plays(playCount)).FontSize(12)
+					ui.Text(c, plays(playCount)).FontSize(12).FontFeatures("tnum")
 				})
 			}
 			a.coverPlayButton(c, hovered, play)
@@ -520,7 +520,7 @@ func (a *app) trackRow(c *ui.Context, tracks []netease.Track, i int, covers, wid
 		row.Opacity(0.42)
 	}
 	row.Children(func() {
-		ui.Box(c).Width(26).Center().Children(func() {
+		ui.Box(c).Width(30).Center().Children(func() {
 			switch {
 			case playing:
 				a.nowPlayingBars(c)
@@ -545,7 +545,7 @@ func (a *app) trackRow(c *ui.Context, tracks []netease.Track, i int, covers, wid
 			ui.RichText(c, spans...).FontSize(17).SingleLine()
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				if !tr.Playable() {
-					ui.Text(c, "VIP").FontSize(12).FontWeight(800).TextColor(p.accent).Padding(0, 4).Radius(radiusTile/2).Border(1, p.accent.Alpha(0.6))
+					ui.Text(c, "VIP").FontSize(12).FontWeight(800).LetterSpacing(0.6).TextColor(p.accent).Padding(0, 4).Radius(radiusTile/2).Border(1, p.accent.Alpha(0.6))
 				}
 				a.artistLinks(c, tr, p.faint, p.text).FontSize(15).SingleLine().Shrink(1).MinWidth(0)
 				if tr.ID < 0 {
@@ -587,7 +587,7 @@ func (a *app) trackRow(c *ui.Context, tracks []netease.Track, i int, covers, wid
 				}
 			})
 		}
-		ui.Text(c, clock(tr.Length())).FontSize(15).FontFeatures("tnum").TextColor(p.faint).Width(44).TextAlign(ui.End)
+		ui.Text(c, clock(tr.Length())).FontSize(15).FontFeatures("tnum").TextColor(p.faint).Width(52).TextAlign(ui.End)
 		a.songMenu(c, row, tr, pid, p.faint)
 	})
 	if row.Clicked() && tr.Playable() {
